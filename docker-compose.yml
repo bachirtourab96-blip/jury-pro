@@ -1,0 +1,21 @@
+# Production : docker compose up -d   (puis créer le super-administrateur, voir docs)
+services:
+  db:
+    image: postgres:16
+    environment: { POSTGRES_DB: jurypro, POSTGRES_USER: jurypro, POSTGRES_PASSWORD: "${DB_PASSWORD:?DB_PASSWORD requis}" }
+    volumes: [ "pgdata:/var/lib/postgresql/data" ]
+    restart: unless-stopped
+  app:
+    build: .
+    depends_on: [ db ]
+    environment:
+      APP_MODE: production
+      DATABASE_URL: postgres://jurypro:${DB_PASSWORD}@db:5432/jurypro
+      JWT_SECRET: "${JWT_SECRET:?JWT_SECRET requis (32+ caractères)}"
+      FORCE_HTTPS: "1"
+      TZ: Africa/Djibouti
+      UPLOAD_DIR: /data/uploads
+    volumes: [ "uploads:/data/uploads" ]
+    ports: [ "4000:4000" ]
+    restart: unless-stopped
+volumes: { pgdata: {}, uploads: {} }

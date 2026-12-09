@@ -1,0 +1,95 @@
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { api, ApiError, tokens } from '../lib/api';
+import { Prefs, useOnline } from '../lib/app';
+import { useI18n } from '../lib/i18n';
+import { outbox } from '../lib/outbox';
+
+/** Session juré liée à un concours. Redirige vers l'identification si absente/invalide. */
+export function useJury(cid: string) {
+  const nav = useNavigate();
+  const session = tokens.jury(cid);
+  const has = !!session;
+  useEffect(() => {
+    if (!has) nav(`/c/${cid}/login`, { replace: true });
+  }, [cid, has, nav]);
+  const call = useCallback(
+    async <T,>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> => {
+      const s = tokens.jury(cid);
+      // c & j : clés de cache distinctes par concours/juré pour la consultation hors connexion
+      const sep = path.includes('?') ? '&' : '?';
+      try {
+        return await api<T>(`/api/jury${path}${opts.method || opts.body ? '' : `${sep}c=${cid}&j=${s?.jurorId}`}`, { ...opts, token: s?.token });
+      } catch (e) {
+        if (e instanceof ApiError && (e.status === 401 || e.code === 'NOT_ASSIGNED')) {
+          tokens.setJury(cid, null);
+          nav(`/c/${cid}/login`, { replace: true, state: { error: e.code } });
+        }
+        throw e;
+      }
+    },
+    [cid, nav],
+  );
+  return { session, call };
+}
+
+export function usePending(cid: number, jid?: number) {
+  const [list, setList] = useState(() => (jid ? outbox.forContest(cid, jid) : []));
+  useEffect(() => {
+    const up = () => setList(jid ? outbox.forContest(cid, jid) : []);
+    up();
+    const off = outbox.subscribe(up);
+    return () => {
+      off();
+    };
+  }, [cid, jid]);
+  return list;
+}
+
+export function JuryHeader({ contest, right, back }: { contest?: { name: string; logo_url?: string | null }; right?: ReactNode; back?: string }) {
+  const online = useOnline();
+  const { t } = useI18n();
+  return (
+    <header className="jury-header">
+      <div className="jh-left">
+        {back && (
+          <Link to={back} className="back-btn" aria-label={t('back')}>
+            <span className="flip">←</span>
+          </Link>
+        )}
+        {contest?.logo_url && <img src={contest.logo_url} alt="" className="jh-logo" />}
+        <div className="jh-title">{contest?.name ?? 'JURY PRO'}</div>
+      </div>
+      <div className="jh-right">
+        <span className={`net ${online ? 'on' : 'off'}`}>{online ? t('online') : t('offline')}</span>
+        {right}
+        <Prefs compact />
+      </div>
+    </header>
+  );
+}
+
+export function Loading() {
+  const { t } = useI18n();
+  return <div className="center-page"><div className="spinner" aria-label={t('loading')} /></div>;
+}
+
+export function ErrorBox({ error, retry }: { error: unknown; retry?: () => void }) {
+  const { t, te } = useI18n();
+  return (
+    <div className="center-page">
+      <div className="card error-card">
+        <p>{te(error)}</p>
+        {retry && <button className="btn" onClick={retry}>{t('retry')}</button>}
+      </div>
+    </div>
+  );
+}
+
+export function ProgressBar({ value, label }: { value: number; label?: string }) {
+  return (
+    <div className="progress" role="progressbar" aria-valuenow={value} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
+      <div className="progress-fill" style={{ width: `${Math.min(100, Math.max(0, value))}%` }} />
+    </div>
+  );
+}
