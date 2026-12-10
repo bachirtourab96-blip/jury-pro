@@ -15,7 +15,30 @@ export function ContestForm({ me, contest, onSaved }: { me: Me; contest?: any; o
   const [orgs, setOrgs] = useState<any[]>([]);
   const [busy, setBusy] = useState(false);
   const locks = contest?.locks ?? {};
-  useEffect(() => { if (me.org_id === null) call<any[]>('/organizations').then(setOrgs); }, []);
+  const [newOrg, setNewOrg] = useState('');
+  const [addingOrg, setAddingOrg] = useState(false);
+  useEffect(() => {
+    if (me.org_id !== null) return;
+    call<any[]>('/organizations').then((list) => {
+      setOrgs(list);
+      // Une seule organisation : présélectionnée. Aucune : formulaire de création affiché.
+      if (list.length === 1) setF((x: any) => ({ ...x, org_id: x.org_id ?? list[0].id }));
+      if (list.length === 0) setAddingOrg(true);
+    });
+  }, []);
+
+  async function createOrg() {
+    try {
+      const o = await call('/organizations', { body: { name: newOrg.trim() } });
+      setOrgs([...orgs, o].sort((a, b) => a.name.localeCompare(b.name)));
+      setF({ ...f, org_id: o.id, organizer: f.organizer || o.name });
+      setNewOrg('');
+      setAddingOrg(false);
+      toast('Organisation créée.');
+    } catch (x) {
+      toast(errText(x), 'error');
+    }
+  }
   const set = (k: string) => (e: any) => setF({ ...f, [k]: e?.target ? (e.target.type === 'checkbox' ? e.target.checked : e.target.value) : e });
 
   async function submit(e: FormEvent) {
@@ -40,15 +63,25 @@ export function ContestForm({ me, contest, onSaved }: { me: Me; contest?: any; o
   return (
     <form className="form-grid" onSubmit={submit}>
       {me.org_id === null && !contest && (
-        <label className="field"><span>Organisation *</span>
-          <select value={f.org_id ?? ''} onChange={set('org_id')} required>
-            <option value="">— Choisir —</option>
-            {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-          </select>
-        </label>
+        <div className="field"><span>Organisation *</span>
+          {!addingOrg ? (
+            <select value={f.org_id ?? ''} onChange={(e) => (e.target.value === 'new' ? setAddingOrg(true) : setF({ ...f, org_id: e.target.value }))} required>
+              <option value="">— Choisir —</option>
+              {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+              <option value="new">+ Nouvelle organisation…</option>
+            </select>
+          ) : (
+            <div className="inline">
+              <input value={newOrg} onChange={(e) => setNewOrg(e.target.value)} placeholder="Nom de l'organisation" aria-label="Nom de la nouvelle organisation" autoFocus />
+              <button type="button" className="btn btn-gold btn-sm" disabled={newOrg.trim().length < 2} onClick={createOrg}>Créer</button>
+              {orgs.length > 0 && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAddingOrg(false)}>Annuler</button>}
+            </div>
+          )}
+          {addingOrg && orgs.length === 0 && <small>Aucune organisation : créez d'abord celle qui organise ce concours.</small>}
+        </div>
       )}
       <label className="field span2"><span>Nom du concours *</span><input value={f.name} onChange={set('name')} required minLength={2} name="name" /></label>
-      <label className="field"><span>Préfixe des numéros</span><input value={f.code_prefix} onChange={set('code_prefix')} maxLength={6} placeholder="DJU" /><small>Ex. DJU → DJU-001</small></label>
+      <label className="field"><span>Préfixe des numéros</span><input value={f.code_prefix} onChange={(e) => setF({ ...f, code_prefix: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) })} maxLength={6} placeholder="DJU" /><small>Lettres et chiffres uniquement. Ex. DJU → DJU-001</small></label>
       <label className="field"><span>Organisateur</span><input value={f.organizer} onChange={set('organizer')} /></label>
       <label className="field"><span>Catégorie</span><input value={f.category} onChange={set('category')} placeholder="Humour, danse, chant…" /></label>
       <label className="field"><span>Date</span><input type="date" value={f.event_date} onChange={set('event_date')} /></label>
