@@ -123,3 +123,18 @@ Erreurs : `{ code, message }` (ex. `INVALID_CREDENTIALS`, `NOT_ASSIGNED`, `ALREA
 | 18 iPad / tablette Android (émulation Playwright), RTL, mode sombre, hors ligne | E2E |
 
 Limite : le test 18 est réalisé par émulation (Chromium avec profils iPad Pro 11, iPad Mini et Galaxy Tab S4), pas sur appareils physiques ; un essai sur une vraie tablette iOS (Safari) et Android (Chrome) reste recommandé avant le premier concours.
+
+## 9. Déploiement sur Railway
+
+1. Nouveau projet → *Deploy from GitHub repo* → `jury-pro` (le `Dockerfile` et `railway.json` sont détectés).
+2. *+ Create* → *Database* → *PostgreSQL*.
+3. Variables du service `jury-pro` :
+   - `APP_MODE=production`
+   - `DATABASE_URL=${{Postgres.DATABASE_URL}}`
+   - `JWT_SECRET` : 64 caractères aléatoires
+   - `ADMIN_USERNAME` / `ADMIN_PASSWORD` (10+ caractères) : super-administrateur créé au premier démarrage si aucun n'existe
+   - `FORCE_HTTPS=1`, `TZ=Africa/Djibouti`, `UPLOAD_DIR=/data/uploads`
+4. Clic droit sur le service → *Attach volume* → point de montage `/data` (conserve logos, affiches, photos).
+5. *Settings → Networking → Generate Domain*.
+
+Démonstration en ligne : second service identique avec sa propre base PostgreSQL, `APP_MODE=demo` et `AUTO_SEED_DEMO=1` (le jeu de démonstration est chargé si la base est vide). Ne jamais réutiliser la base de production.
