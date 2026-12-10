@@ -41,18 +41,19 @@ async function jurorStats(contestId: number) {
   return q(
     `SELECT j.id, j.display_name, j.username, a.finished_at,
             (SELECT count(*) FROM evaluations e WHERE e.juror_id=j.id AND e.contest_id=$1 AND e.status='validated')::int AS validated,
-            (SELECT count(*) FROM participants WHERE contest_id=$1)::int AS total,
+            (SELECT count(*) FROM expected_pairs($1) x WHERE x.juror_id=j.id)::int AS total,
             (SELECT avg(total) FROM evaluations e WHERE e.juror_id=j.id AND e.contest_id=$1 AND e.status='validated') AS avg_given
        FROM assignments a JOIN jurors j ON j.id=a.juror_id WHERE a.contest_id=$1 ORDER BY j.display_name`, [contestId]);
 }
 
 async function missingList(contestId: number) {
   return q(
-    `SELECT p.code, p.full_name, j.display_name AS juror_name
-       FROM participants p JOIN assignments a ON a.contest_id=p.contest_id JOIN jurors j ON j.id=a.juror_id
-       LEFT JOIN evaluations e ON e.participant_id=p.id AND e.juror_id=j.id AND e.status='validated'
-      WHERE p.contest_id=$1 AND e.id IS NULL
-        AND (j.active OR EXISTS (SELECT 1 FROM evaluations x WHERE x.juror_id=j.id AND x.contest_id=$1)) ORDER BY p.order_no, j.display_name`, [contestId]);
+    `SELECT p.code, p.full_name, p.order_no, j.display_name AS juror_name, j.username,
+            CASE WHEN e.status='reopened' THEN 'Rouverte' WHEN d.juror_id IS NOT NULL THEN 'Brouillon en cours' ELSE 'Non commencée' END AS state
+       FROM expected_pairs($1) x JOIN participants p ON p.id=x.participant_id JOIN jurors j ON j.id=x.juror_id
+       LEFT JOIN evaluations e ON e.participant_id=p.id AND e.juror_id=j.id
+       LEFT JOIN drafts d ON d.participant_id=p.id AND d.juror_id=j.id
+      WHERE e.id IS NULL OR e.status <> 'validated' ORDER BY p.order_no, j.display_name`, [contestId]);
 }
 
 // ---------------- Excel ----------------
@@ -184,7 +185,7 @@ exportRouter.get('/juror/:jid.pdf', async (req, res) => {
   const crit = await loadCriteria(c.id);
   const evals = (await evaluationsWithScores(c.id)).filter((e: any) => e.juror_id === j.id);
   const a = await one(`SELECT finished_at FROM assignments WHERE juror_id=$1 AND contest_id=$2`, [j.id, c.id]);
-  const total = (await one(`SELECT count(*)::int n FROM participants WHERE contest_id=$1`, [c.id]))!.n;
+  const total = (await one(`SELECT count(*)::int n FROM expected_pairs($1) x WHERE x.juror_id=$2`, [c.id, j.id]))!.n;
   const rep = new Report(res, `JuryPro_${slug(c.name)}_jure_${slug(j.username)}.pdf`, `Rapport du juré : ${j.display_name}`, subtitleOf(c), true);
   rep.kv([['Identifiant', j.username], ['Évaluations validées', `${evals.filter((e: any) => e.status === 'validated').length} / ${total}`], ['Session terminée', dt(a?.finished_at)]]);
   rep.h2('Évaluations');
@@ -214,5 +215,41 @@ exportRouter.get('/participant/:pid.pdf', async (req, res) => {
     }));
   rep.table([{ header: 'Juré', width: 200 }, { header: 'Total', width: 80, align: 'right' }, { header: 'Reçue le', width: 140 }],
     evals.map((e: any, i: number) => [`Juré ${i + 1} — ${e.juror_name}`, fmt(e.total), dt(e.received_at)]));
+  rep.end();
+});
+
+// ---------------- listes ----------------
+exportRouter.get('/participants.xlsx', async (req, res) => {
+  const c = await load(req);
+  const rows = await q(
+    `SELECT p.*, (SELECT count(*) FROM evaluations e WHERE e.participant_id=p.id AND e.status='validated')::int AS done,
+            (SELECT count(*) FROM expected_pairs($1) x WHERE x.participant_id=p.id)::int AS expected
+       FROM participants p WHERE p.contest_id=$1 ORDER BY p.order_no, p.id`, [c.id]);
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'JURY PRO';
+  const ws = wb.addWorksheet('Participants');
+  ws.columns = [
+    { header: 'Passage', key: 'o', width: 10 }, { header: 'Numéro', key: 'code', width: 12 }, { header: 'Nom', key: 'name', width: 30 },
+    { header: 'Statut', key: 'st', width: 12 }, { header: 'Évaluations reçues', key: 'd', width: 18 }, { header: 'Attendues', key: 'e', width: 12 },
+    { header: 'Notes internes', key: 'n', width: 30 },
+  ];
+  ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B1A33' } };
+  rows.forEach((p: any) => ws.addRow({ o: p.order_no, code: p.code, name: p.full_name, st: p.active ? 'Actif' : 'Retiré', d: p.done, e: p.expected, n: p.notes }));
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="JuryPro_${slug(c.name)}_participants.xlsx"`);
+  await wb.xlsx.write(res);
+  res.end();
+});
+
+exportRouter.get('/missing.pdf', async (req, res) => {
+  const c = await load(req);
+  const missing = await missingList(c.id);
+  const rep = new Report(res, `JuryPro_${slug(c.name)}_evaluations_manquantes.pdf`, `Évaluations manquantes (${missing.length})`, subtitleOf(c));
+  rep.p(`État au ${dt(new Date())}.`);
+  if (missing.length)
+    rep.table([{ header: 'Participant', width: 190 }, { header: 'Juré', width: 170 }, { header: 'État', width: 120 }],
+      missing.map((x: any) => [nameOf(x), `${x.juror_name} (${x.username})`, x.state]));
+  else rep.p('Aucune évaluation manquante : toutes les évaluations attendues ont été reçues.', { bold: true });
   rep.end();
 });

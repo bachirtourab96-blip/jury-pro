@@ -6,7 +6,7 @@ import { one } from '../db.js';
 import { HttpError } from './errors.js';
 
 export type JuryClaims = { role: 'jury'; sub: number; contestId: number; name: string };
-export type AdminClaims = { role: 'admin'; sub: number; orgId: number | null; name: string };
+export type AdminClaims = { role: 'admin'; sub: number; orgId: number | null; name: string; access?: 'super' | 'admin' | 'observer' };
 
 export const hashPassword = (p: string) => bcrypt.hash(p, 10);
 export const checkPassword = (p: string, h: string) => bcrypt.compare(p, h);
@@ -53,7 +53,8 @@ export async function requireJury(req: Request, _res: Response, next: NextFuncti
     if (c.role !== 'jury') throw new HttpError(403, 'FORBIDDEN', 'Accès réservé aux jurés.');
     const ok = await one(
       `SELECT 1 FROM jurors j JOIN assignments a ON a.juror_id=j.id
-        WHERE j.id=$1 AND a.contest_id=$2 AND j.active`,
+         JOIN contests c ON c.id=a.contest_id JOIN organizations o ON o.id=c.org_id
+        WHERE j.id=$1 AND a.contest_id=$2 AND j.active AND o.active`,
       [c.sub, c.contestId],
     );
     if (!ok) throw new HttpError(403, 'NOT_ASSIGNED', "Vous n'êtes pas autorisé à accéder à ce concours. Veuillez contacter l'administration.");
@@ -68,9 +69,16 @@ export async function requireAdmin(req: Request, _res: Response, next: NextFunct
   try {
     const c = verify(req);
     if (c.role !== 'admin') throw new HttpError(403, 'FORBIDDEN', 'Accès réservé à l’administration.');
-    const ok = await one(`SELECT 1 FROM admins WHERE id=$1 AND active`, [c.sub]);
-    if (!ok) throw new HttpError(401, 'NO_SESSION', 'Compte administrateur désactivé.');
-    req.admin = c;
+    // Rôle et organisation relus en base à chaque requête (un changement de droits s'applique aussitôt)
+    const a = await one(
+      `SELECT a.org_id, a.role, a.display_name FROM admins a LEFT JOIN organizations o ON o.id=a.org_id
+        WHERE a.id=$1 AND a.active AND (a.org_id IS NULL OR o.active)`, [c.sub]);
+    if (!a) throw new HttpError(401, 'NO_SESSION', 'Compte administrateur désactivé.');
+    const access = a.org_id === null ? 'super' : a.role === 'observer' ? 'observer' : 'admin';
+    // Observateur : lecture seule, contrôlée côté serveur (seul son propre mot de passe est modifiable)
+    if (access === 'observer' && req.method !== 'GET' && !req.path.endsWith('/me/password') && !req.path.startsWith('/notifications'))
+      throw new HttpError(403, 'READ_ONLY', 'Compte observateur : consultation uniquement.');
+    req.admin = { ...c, orgId: a.org_id, name: a.display_name, access };
     next();
   } catch (e) {
     next(e);

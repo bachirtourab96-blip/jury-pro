@@ -1,10 +1,12 @@
 /* JURY PRO — identité : bleu nuit, doré, blanc, gris clair. Couleurs surchargées par l'identité visuelle (settings). */
 :root {
-  --navy: #0b1a33;
-  --gold: #c9a227;
+  --navy: #0d1442;
+  --gold: #f5b800;
+  --violet: #4b2a8c;
+  --stage: linear-gradient(135deg, #070b26 0%, var(--navy) 38%, #2a1a66 72%, var(--violet) 100%);
   --gold-soft: color-mix(in srgb, var(--gold) 16%, transparent);
   --navy-2: color-mix(in srgb, var(--navy) 82%, white);
-  --bg: #f3f5f9;
+  --bg: #f4f5fb;
   --surface: #ffffff;
   --surface-2: #eef1f6;
   --text: #0f1b2d;
@@ -21,17 +23,17 @@
   --radius-sm: 10px;
   --shadow: 0 1px 2px rgba(11, 26, 51, .06), 0 6px 24px rgba(11, 26, 51, .07);
   --shadow-lg: 0 10px 40px rgba(11, 26, 51, .18);
-  --display: Georgia, 'Times New Roman', 'Amiri', serif;
-  --sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'Noto Sans Arabic', 'Helvetica Neue', Arial, sans-serif;
+  --display: 'Poppins', system-ui, 'Segoe UI', 'Noto Sans Arabic', sans-serif;
+  --sans: 'Poppins', system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'Noto Sans Arabic', 'Helvetica Neue', Arial, sans-serif;
   color-scheme: light;
 }
 [data-theme='dark'] {
-  --bg: #070f1e;
-  --surface: #0f1d36;
-  --surface-2: #15264a;
+  --bg: #080b22;
+  --surface: #121738;
+  --surface-2: #1b2150;
   --text: #eef2f8;
   --muted: #9aa8c0;
-  --line: #22355c;
+  --line: #2a3168;
   --ok-soft: #0f3326;
   --warn-soft: #3a2c0c;
   --danger-soft: #3e1714;

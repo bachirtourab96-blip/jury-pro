@@ -39,7 +39,7 @@ export function Finish() {
 
   return (
     <div className="jury-page">
-      <JuryHeader contest={s.contest} back={`/c/${cid}/participants`} />
+      <JuryHeader cid={cid} contest={s.contest} back={`/c/${cid}/participants`} />
       <main className="jury-main narrow">
         <div className="finish-card">
           {complete ? (

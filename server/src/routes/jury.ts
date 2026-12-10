@@ -7,7 +7,8 @@ import { config } from '../config.js';
 import { checkPassword, requireJury, signJury } from '../lib/auth.js';
 import { HttpError, bad, conflict, forbidden, notFound } from '../lib/errors.js';
 import { computeScores } from '../lib/scoring.js';
-import { juryParticipantView, loadCriteria } from '../lib/views.js';
+import { contestProgress, juryParticipantView, jurorMayEvaluate, loadCriteria } from '../lib/views.js';
+import { notify } from '../lib/notify.js';
 import { audit } from '../lib/audit.js';
 import { publish } from '../lib/realtime.js';
 
@@ -36,7 +37,8 @@ juryRouter.post('/login', loginLimiter, async (req, res) => {
   if (!body.success) throw bad('INVALID_CREDENTIALS', 'Identifiant ou mot de passe incorrect. Veuillez réessayer.');
   const { contestId, username, password } = body.data;
 
-  const contest = await one(`SELECT * FROM contests WHERE id=$1 AND status <> 'draft'`, [contestId]);
+  const contest = await one(
+    `SELECT c.* FROM contests c JOIN organizations o ON o.id=c.org_id AND o.active WHERE c.id=$1 AND c.status <> 'draft'`, [contestId]);
   if (!contest) throw notFound('Concours introuvable.');
 
   const juror = await one(`SELECT * FROM jurors WHERE lower(username)=lower($1)`, [username]);
@@ -57,10 +59,30 @@ juryRouter.post('/login', loginLimiter, async (req, res) => {
   if (contest.status === 'closed') throw forbidden('CONTEST_CLOSED', 'Ce concours est clôturé.');
 
   await audit({ actorType: 'juror', actorId: juror.id, actorName: juror.username, contestId, orgId: contest.org_id, action: 'jury.login', ip: req.ip });
+  await q(`UPDATE assignments SET last_login_at=now(), last_seen_at=now() WHERE juror_id=$1 AND contest_id=$2`, [juror.id, contestId]);
   res.json({
     token: signJury({ sub: juror.id, contestId, name: juror.display_name }),
     juror: { id: juror.id, display_name: juror.display_name },
   });
+});
+
+/**
+ * « Mot de passe oublié ? » : aucun compte n'est créé ni modifié ici ; l'administration est notifiée
+ * et réinitialise elle-même le mot de passe. Réponse identique que le compte existe ou non.
+ */
+juryRouter.post('/forgot-password', loginLimiter, async (req, res) => {
+  const b = z.object({ contestId: z.coerce.number().int().positive(), username: z.string().trim().min(1).max(100) }).safeParse(req.body);
+  if (b.success) {
+    const c = await one(`SELECT id, name, org_id FROM contests WHERE id=$1`, [b.data.contestId]);
+    const j = await one(`SELECT id, username, display_name FROM jurors WHERE lower(username)=lower($1)`, [b.data.username]);
+    const assigned = c && j && (await one(`SELECT 1 FROM assignments WHERE juror_id=$1 AND contest_id=$2`, [j.id, c.id]));
+    if (assigned) {
+      await notify(c.org_id, { kind: 'password_request', contestId: c.id, title: `Mot de passe oublié — ${j.display_name}`,
+        body: `Le juré « ${j.username} » demande la réinitialisation de son mot de passe (${c.name}).`, link: `/admin/jures?j=${j.id}` });
+      await audit({ actorType: 'juror', actorId: j.id, actorName: j.username, orgId: c.org_id, contestId: c.id, action: 'jury.password_request', ip: req.ip });
+    }
+  }
+  res.json({ ok: true, message: "Votre demande a été transmise à l'administration du concours, qui vous communiquera un nouveau mot de passe." });
 });
 
 juryRouter.use(requireJury);
@@ -68,14 +90,18 @@ juryRouter.use(requireJury);
 async function ctx(req: any) {
   const contest = await one(`SELECT * FROM contests WHERE id=$1`, [req.jury.contestId]);
   if (!contest) throw notFound();
-  const assignment = await one(`SELECT * FROM assignments WHERE juror_id=$1 AND contest_id=$2`, [req.jury.sub, contest.id]);
+  // Présence (suivi en temps réel « connecté ») : mise à jour au plus toutes les 30 s
+  const assignment = await one(
+    `UPDATE assignments SET last_seen_at = CASE WHEN last_seen_at IS NULL OR last_seen_at < now() - interval '30 seconds' THEN now() ELSE last_seen_at END
+      WHERE juror_id=$1 AND contest_id=$2 RETURNING *`, [req.jury.sub, contest.id]);
   return { contest, assignment, jurorId: req.jury.sub as number };
 }
 
 async function progress(jurorId: number, contestId: number) {
   const r = await one(
-    `SELECT (SELECT count(*) FROM participants WHERE contest_id=$2)::int AS total,
-            (SELECT count(*) FROM evaluations WHERE contest_id=$2 AND juror_id=$1 AND status='validated')::int AS validated`,
+    `SELECT (SELECT count(*) FROM expected_pairs($2) x WHERE x.juror_id=$1)::int AS total,
+            (SELECT count(*) FROM expected_pairs($2) x JOIN evaluations e ON e.juror_id=x.juror_id AND e.participant_id=x.participant_id
+              WHERE x.juror_id=$1 AND e.status='validated')::int AS validated`,
     [jurorId, contestId],
   );
   return { total: r.total, validated: r.validated, percent: r.total ? Math.round((r.validated / r.total) * 100) : 0 };
@@ -88,22 +114,44 @@ juryRouter.get('/session', async (req, res) => {
     contest: {
       id: contest.id, name: contest.name, logo_url: contest.logo_url, organizer: contest.organizer,
       category: contest.category, status: contest.status, display_mode: contest.display_mode,
-      allow_decimals: contest.allow_decimals,
+      allow_decimals: contest.allow_decimals, use_weights: contest.use_weights, poster_url: contest.poster_url,
+      event_date: contest.event_date, end_date: contest.end_date,
     },
     finished_at: assignment.finished_at,
     progress: await progress(jurorId, contest.id),
   });
 });
 
+/** Concours auxquels CE juré est affecté (sélecteur « Concours : … »). */
+juryRouter.get('/contests', async (req, res) => {
+  res.json(await q(
+    `SELECT c.id, c.name, c.logo_url, c.status FROM assignments a JOIN contests c ON c.id=a.contest_id
+       JOIN organizations o ON o.id=c.org_id AND o.active
+      WHERE a.juror_id=$1 AND c.status <> 'draft' ORDER BY CASE c.status WHEN 'ongoing' THEN 0 ELSE 1 END, c.name`, [req.jury!.sub]));
+});
+/** Passer à un autre concours affecté sans ressaisir ses identifiants : mêmes contrôles qu'à la connexion. */
+juryRouter.post('/switch', async (req, res) => {
+  const { contestId } = z.object({ contestId: z.coerce.number().int().positive() }).parse(req.body);
+  const c = await one(
+    `SELECT c.* FROM assignments a JOIN contests c ON c.id=a.contest_id JOIN organizations o ON o.id=c.org_id AND o.active
+      WHERE a.juror_id=$1 AND c.id=$2 AND c.status <> 'draft'`, [req.jury!.sub, contestId]);
+  if (!c) throw forbidden('NOT_ASSIGNED', "Vous n'êtes pas autorisé à accéder à ce concours. Veuillez contacter l'administration.");
+  if (c.status === 'upcoming') throw forbidden('CONTEST_NOT_STARTED', "Les évaluations de ce concours n'ont pas encore commencé.");
+  if (c.status === 'closed') throw forbidden('CONTEST_CLOSED', 'Ce concours est clôturé.');
+  await audit({ actorType: 'juror', actorId: req.jury!.sub, actorName: req.jury!.name, contestId, orgId: c.org_id, action: 'jury.switch', ip: req.ip });
+  res.json({ token: signJury({ sub: req.jury!.sub, contestId, name: req.jury!.name }), juror: { id: req.jury!.sub, display_name: req.jury!.name } });
+});
+
 /** ÉCRAN 3 — Liste des participants avec le statut propre à CE juré uniquement. */
 juryRouter.get('/participants', async (req, res) => {
   const { contest, jurorId } = await ctx(req);
   const rows = await q(
-    `SELECT p.*, e.status AS eval_status, e.total, (d.participant_id IS NOT NULL) AS has_draft
-       FROM participants p
+    `SELECT p.*, e.status AS eval_status, (d.participant_id IS NOT NULL) AS has_draft
+       FROM expected_pairs($1) x
+       JOIN participants p ON p.id=x.participant_id
        LEFT JOIN evaluations e ON e.participant_id=p.id AND e.juror_id=$2
        LEFT JOIN drafts d ON d.participant_id=p.id AND d.juror_id=$2
-      WHERE p.contest_id=$1 ORDER BY p.order_no, p.id`,
+      WHERE x.juror_id=$2 ORDER BY p.order_no, p.id`,
     [contest.id, jurorId],
   );
   res.json(
@@ -115,16 +163,17 @@ juryRouter.get('/participants', async (req, res) => {
   );
 });
 
-async function participantOf(contestId: number, pid: number) {
+/** Participant de ce concours ET attribué à ce juré (répartition) : sinon introuvable pour lui. */
+async function participantOf(contestId: number, pid: number, jurorId: number) {
   const p = await one(`SELECT * FROM participants WHERE id=$1 AND contest_id=$2`, [pid, contestId]);
-  if (!p) throw notFound('Participant introuvable dans ce concours.');
+  if (!p || !(await jurorMayEvaluate(contestId, jurorId, p.id))) throw notFound('Participant introuvable dans ce concours.');
   return p;
 }
 
 /** ÉCRAN 4 — Données de notation : grille du concours + brouillon + évaluation de CE juré. */
 juryRouter.get('/participants/:id', async (req, res) => {
   const { contest, jurorId } = await ctx(req);
-  const p = await participantOf(contest.id, Number(req.params.id));
+  const p = await participantOf(contest.id, Number(req.params.id), jurorId);
   const criteria = await loadCriteria(contest.id);
   const draft = await one(`SELECT scores, updated_at FROM drafts WHERE juror_id=$1 AND participant_id=$2`, [jurorId, p.id]);
   const ev = await one(
@@ -136,12 +185,15 @@ juryRouter.get('/participants/:id', async (req, res) => {
     const s = await q(`SELECT criterion_id, score FROM evaluation_scores WHERE evaluation_id=$1`, [ev.id]);
     scores = Object.fromEntries(s.map((x) => [String(x.criterion_id), x.score]));
   }
-  const order = await q(`SELECT id FROM participants WHERE contest_id=$1 ORDER BY order_no, id`, [contest.id]);
+  const order = await q(
+    `SELECT p.id FROM expected_pairs($1) x JOIN participants p ON p.id=x.participant_id WHERE x.juror_id=$2 ORDER BY p.order_no, p.id`, [contest.id, jurorId]);
   const idx = order.findIndex((o) => o.id === p.id);
   res.json({
-    participant: { ...juryParticipantView(p, contest), position: idx + 1, count: order.length },
+    participant: { ...juryParticipantView(p, contest), position: idx + 1, count: order.length,
+                   prev_id: order[idx - 1]?.id ?? null, next_id: order[idx + 1]?.id ?? null },
     criteria,
     allow_decimals: contest.allow_decimals,
+    use_weights: contest.use_weights,
     draft: draft ?? null,
     evaluation: ev ? { ...ev, scores } : null,
   });
@@ -154,7 +206,7 @@ juryRouter.put('/participants/:id/draft', async (req, res) => {
   const { contest, assignment, jurorId } = await ctx(req);
   if (contest.status !== 'ongoing') throw forbidden('CONTEST_NOT_OPEN', "Le concours n'est pas ouvert aux évaluations.");
   if (assignment.finished_at) throw forbidden('SESSION_FINISHED', 'Votre session est terminée.');
-  const p = await participantOf(contest.id, Number(req.params.id));
+  const p = await participantOf(contest.id, Number(req.params.id), jurorId);
   const ev = await one(`SELECT status FROM evaluations WHERE juror_id=$1 AND participant_id=$2`, [jurorId, p.id]);
   if (ev?.status === 'validated') throw conflict('LOCKED', 'Évaluation validée : modification impossible.');
   const body = DraftBody.parse(req.body);
@@ -194,7 +246,7 @@ juryRouter.post('/evaluations', async (req, res) => {
   }
   if (contest.status !== 'ongoing') throw forbidden('CONTEST_NOT_OPEN', "Le concours n'est pas ouvert aux évaluations.");
   if (assignment.finished_at) throw forbidden('SESSION_FINISHED', 'Votre session est terminée.');
-  const p = await participantOf(contest.id, body.participantId);
+  const p = await participantOf(contest.id, body.participantId, jurorId);
   const criteria = await loadCriteria(contest.id);
   if (!criteria.length) throw bad('NO_CRITERIA', "Aucune grille de notation n'est configurée pour ce concours.");
   const r = computeScores(criteria, body.scores, contest.allow_decimals);
@@ -246,6 +298,10 @@ juryRouter.post('/evaluations', async (req, res) => {
     contestId: contest.id, evaluationId: evaluation.id, participantId: p.id, participantCode: p.code,
     jurorId, jurorName: req.jury!.name, total: evaluation.total, maxTotal: evaluation.max_total, receivedAt: evaluation.received_at,
   });
+  const pr = await contestProgress(contest.id);
+  if (pr.expected > 0 && pr.pending === 0)
+    await notify(contest.org_id, { kind: 'contest_complete', contestId: contest.id, title: `Toutes les évaluations reçues — ${contest.name}`,
+      body: `${pr.done} évaluation(s) validée(s). Le concours peut être clôturé.`, link: `/admin/concours/${contest.id}/evaluations` });
   res.status(201).json({ evaluation, replay: false });
 });
 
@@ -261,6 +317,8 @@ juryRouter.post('/finish', async (req, res) => {
     [jurorId, contest.id],
   );
   await audit({ actorType: 'juror', actorId: jurorId, actorName: req.jury!.name, orgId: contest.org_id, contestId: contest.id, action: 'jury.session_finished', ip: req.ip });
+  await notify(contest.org_id, { kind: 'juror_finished', contestId: contest.id, title: `${req.jury!.name} a terminé sa session`,
+    body: `${pr.validated} évaluation(s) validée(s) — ${contest.name}.`, link: `/admin/concours/${contest.id}/evaluations` });
   publish(contest.org_id, 'juror_finished', { contestId: contest.id, jurorId, jurorName: req.jury!.name, finishedAt: a.finished_at });
   res.json({ finished_at: a.finished_at, progress: pr });
 });

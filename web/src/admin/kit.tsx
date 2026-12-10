@@ -46,7 +46,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     const es = new EventSource(`/api/admin/stream?token=${encodeURIComponent(tokens.admin() ?? '')}`);
     es.onopen = () => setConnected(true);
     es.onerror = () => setConnected(false);
-    for (const type of ['evaluation', 'juror_finished', 'evaluation_reopened', 'contest_status']) {
+    for (const type of ['evaluation', 'juror_finished', 'evaluation_reopened', 'contest_status', 'notification']) {
       es.addEventListener(type, (e) => {
         const d = JSON.parse((e as MessageEvent).data);
         listeners.current.forEach((l) => l(type, d));

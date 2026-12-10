@@ -49,6 +49,20 @@ const fr = {
   continueAs: 'Continuer en tant que',
   otherAccount: 'Ou connectez-vous avec un autre compte',
   allValidatedCta: 'Toutes vos évaluations sont validées — terminer la session',
+  nav_home: 'Accueil', nav_contests: 'Concours', nav_about: 'À propos',
+  welcomeA: 'Bienvenue sur', welcomeLead: "La plateforme professionnelle d'évaluation de vos concours artistiques, culturels, scolaires et sportifs.",
+  searchContest: 'Rechercher un concours…', f_all: 'Tous', f_ongoing: 'En cours', f_upcoming: 'À venir', f_closed: 'Terminés',
+  access: 'Accéder au concours', viewResults: 'Voir les résultats', noMatch: 'Aucun concours ne correspond à votre recherche.',
+  aboutTitle: 'À propos de JURY PRO',
+  aboutText: "JURY PRO permet aux organisateurs de concours de gérer leurs jurés, leurs participants et leurs grilles de notation, et aux jurés d'évaluer en toute confidentialité, même sans connexion. Chaque organisation dispose de son propre espace, sécurisé et séparé.",
+  juryArea: 'Espace Jury', loginTo: 'Connexion au concours', showPw: 'Afficher le mot de passe', hidePw: 'Masquer le mot de passe',
+  forgot: 'Mot de passe oublié ?', forgotHelp: "Indiquez votre nom d'utilisateur : l'administration du concours sera prévenue et vous communiquera un nouveau mot de passe.",
+  forgotSend: 'Envoyer la demande', forgotDone: "Votre demande a été transmise à l'administration du concours.",
+  secure: 'Connexion sécurisée', secureLocal: 'Réseau local', contest: 'Concours', searchParticipant: 'Rechercher un participant…',
+  notation: 'Notation', gridTitle: 'Grille de notation', totalGeneral: 'TOTAL GÉNÉRAL', saveDraft: 'Enregistrer', participantsN: 'participants',
+  prev: 'Participant précédent', nextShort: 'Participant suivant', fromTo: 'Du', toDate: 'au', connected: 'Connecté',
+  noParticipant: 'Aucun participant ne vous est attribué pour le moment.', decreaseScore: 'Diminuer', increaseScore: 'Augmenter',
+  adminArea: 'Espace administrateur', step: 'pas',
   // admin
   a_dashboard: 'Tableau de bord', a_contests: 'Concours', a_jurors: 'Jurés', a_templates: 'Modèles de grilles',
   a_orgs: 'Organisations', a_audit: 'Historique', a_settings: 'Identité visuelle', a_space: 'Espace administration',
@@ -96,6 +110,17 @@ const en: Partial<Record<Key, string>> = {
   a_audit: 'Activity log', a_settings: 'Branding', a_space: 'Administration', a_login: 'Administrator sign in', a_create: '+ CREATE A COMPETITION',
   a_save: 'Save', a_cancel: 'Cancel', a_info: 'Details', a_criteria: 'Criteria', a_participants: 'Participants', a_tracking: 'Live tracking',
   a_results: 'Results', a_exports: 'Exports',
+  nav_home: 'Home', nav_contests: 'Competitions', nav_about: 'About', welcomeA: 'Welcome to',
+  welcomeLead: 'The professional platform for judging artistic, cultural, school and sports competitions.',
+  searchContest: 'Search a competition…', f_all: 'All', f_ongoing: 'Ongoing', f_upcoming: 'Upcoming', f_closed: 'Finished',
+  access: 'Open competition', viewResults: 'View results', noMatch: 'No competition matches your search.', aboutTitle: 'About JURY PRO',
+  aboutText: 'JURY PRO lets organisers manage judges, participants and scoring grids, and lets judges score confidentially, even offline. Each organisation has its own secure, separate space.',
+  juryArea: 'Judges area', loginTo: 'Sign in to', showPw: 'Show password', hidePw: 'Hide password', forgot: 'Forgot password?',
+  forgotHelp: 'Enter your username: the competition administrators will be notified and will give you a new password.',
+  forgotSend: 'Send request', forgotDone: 'Your request has been sent to the competition administrators.', secure: 'Secure connection', secureLocal: 'Local network',
+  contest: 'Competition', searchParticipant: 'Search a participant…', notation: 'Scoring', gridTitle: 'Scoring grid', totalGeneral: 'GRAND TOTAL',
+  saveDraft: 'Save', participantsN: 'participants', prev: 'Previous participant', nextShort: 'Next participant', fromTo: 'From', toDate: 'to',
+  connected: 'Connected', noParticipant: 'No participant is assigned to you yet.', decreaseScore: 'Decrease', increaseScore: 'Increase', adminArea: 'Administration', step: 'step',
 };
 
 const ar: Partial<Record<Key, string>> = {
@@ -132,18 +157,30 @@ const ar: Partial<Record<Key, string>> = {
   a_audit: 'سجل العمليات', a_settings: 'الهوية البصرية', a_space: 'فضاء الإدارة', a_login: 'دخول المسؤول', a_create: '+ إنشاء مسابقة',
   a_save: 'حفظ', a_cancel: 'إلغاء', a_info: 'المعلومات', a_criteria: 'المعايير', a_participants: 'المشاركون', a_tracking: 'المتابعة المباشرة',
   a_results: 'النتائج', a_exports: 'التصدير',
+  nav_home: 'الرئيسية', nav_contests: 'المسابقات', nav_about: 'حول المنصة', welcomeA: 'مرحبًا بكم في',
+  welcomeLead: 'المنصة الاحترافية لتحكيم المسابقات الفنية والثقافية والمدرسية والرياضية.',
+  searchContest: 'ابحث عن مسابقة…', f_all: 'الكل', f_ongoing: 'جارية', f_upcoming: 'قادمة', f_closed: 'منتهية',
+  access: 'الدخول إلى المسابقة', viewResults: 'عرض النتائج', noMatch: 'لا توجد مسابقة مطابقة لبحثك.', aboutTitle: 'حول JURY PRO',
+  aboutText: 'تتيح JURY PRO للجهات المنظمة إدارة الحكّام والمشاركين وشبكات التقييم، وتتيح للحكّام التقييم بسرية تامة حتى دون اتصال. لكل منظمة فضاؤها الخاص والآمن.',
+  juryArea: 'فضاء الحكّام', loginTo: 'الدخول إلى مسابقة', showPw: 'إظهار كلمة المرور', hidePw: 'إخفاء كلمة المرور', forgot: 'نسيت كلمة المرور؟',
+  forgotHelp: 'أدخل اسم المستخدم: سيتم إبلاغ إدارة المسابقة لتزويدك بكلمة مرور جديدة.', forgotSend: 'إرسال الطلب', forgotDone: 'تم إرسال طلبك إلى إدارة المسابقة.',
+  secure: 'اتصال آمن', secureLocal: 'شبكة محلية', contest: 'المسابقة', searchParticipant: 'ابحث عن مشارك…', notation: 'التقييم', gridTitle: 'شبكة التقييم',
+  totalGeneral: 'المجموع العام', saveDraft: 'حفظ', participantsN: 'مشاركين', prev: 'المشارك السابق', nextShort: 'المشارك التالي', fromTo: 'من', toDate: 'إلى',
+  connected: 'متصل', noParticipant: 'لم يُسنَد إليك أي مشارك بعد.', decreaseScore: 'إنقاص', increaseScore: 'زيادة', adminArea: 'فضاء الإدارة', step: 'خطوة',
 };
 
 const dicts: Record<Lang, Partial<Record<Key, string>>> = { fr, en, ar };
 
-type Ctx = { lang: Lang; setLang: (l: Lang) => void; t: (k: Key) => string; te: (e: any) => string; dir: 'ltr' | 'rtl'; locale: string };
+type Ctx = { lang: Lang; setLang: (l: Lang) => void; setDefaultLang: (l: Lang) => void; t: (k: Key) => string; te: (e: any) => string; dir: 'ltr' | 'rtl'; locale: string };
 const I18n = createContext<Ctx>(null as any);
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [lang, setLang] = useState<Lang>(() => (localStorage.getItem('jp.lang') as Lang) || 'fr');
+  const [lang, setLangState] = useState<Lang>(() => (localStorage.getItem('jp.lang') as Lang) || 'fr');
+  // Choix explicite de l'utilisateur : mémorisé. Langue par défaut de la plateforme : non mémorisée.
+  const setLang = (l: Lang) => { localStorage.setItem('jp.lang', l); setLangState(l); };
+  const setDefaultLang = (l: Lang) => setLangState(l);
   const dir = lang === 'ar' ? 'rtl' : 'ltr';
   useEffect(() => {
-    localStorage.setItem('jp.lang', lang);
     document.documentElement.lang = lang;
     document.documentElement.dir = dir;
   }, [lang, dir]);
@@ -151,7 +188,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   // Message d'erreur traduit à partir du code renvoyé par le serveur
   const te = (e: any) => (e?.code && (`e_${e.code}` in fr) ? t(`e_${e.code}` as Key) : e?.message ?? String(e));
   const locale = lang === 'ar' ? 'ar-DJ' : lang === 'en' ? 'en-GB' : 'fr-FR';
-  return <I18n.Provider value={{ lang, setLang, t, te, dir, locale }}>{children}</I18n.Provider>;
+  return <I18n.Provider value={{ lang, setLang, setDefaultLang, t, te, dir, locale }}>{children}</I18n.Provider>;
 }
 
 export const useI18n = () => useContext(I18n);

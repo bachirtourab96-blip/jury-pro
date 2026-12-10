@@ -21,7 +21,7 @@ export function subscribe(res: Response, orgId: number | null) {
   });
 }
 
-export function publish(orgId: number, event: string, data: Record<string, unknown>) {
+export function publish(orgId: number | null, event: string, data: Record<string, unknown>) {
   const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
   for (const c of clients) {
     if (c.orgId === null || c.orgId === orgId) c.res.write(payload);

@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url';
 import type { Response } from 'express';
 
 const fontsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'assets', 'fonts');
-const NAVY = '#0b1a33';
-const GOLD = '#c9a227';
+const NAVY = '#0d1442';
+const GOLD = '#d9a400';
 
 export type Col = { header: string; width: number; align?: 'left' | 'right' | 'center' };
 

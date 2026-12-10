@@ -2,23 +2,28 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { api } from './api';
 import { useI18n, type Lang } from './i18n';
 
-type Settings = { platform_name: string; primary_color: string; accent_color: string; logo_url: string | null };
+type Settings = { platform_name: string; primary_color: string; accent_color: string; logo_url: string | null; default_lang?: Lang; enabled_langs?: Lang[]; default_theme?: 'light' | 'dark'; about_text?: string };
 type Ctx = { mode: string; settings: Settings; theme: 'light' | 'dark'; toggleTheme: () => void; reloadInfo: () => void };
 
-const defaults: Settings = { platform_name: 'JURY PRO', primary_color: '#0b1a33', accent_color: '#c9a227', logo_url: null };
+const defaults: Settings = { platform_name: 'JURY PRO', primary_color: '#0d1442', accent_color: '#f5b800', logo_url: null };
 const AppCtx = createContext<Ctx>(null as any);
 
 export function AppProvider({ children }: { children: ReactNode }) {
+  const { setDefaultLang } = useI18n();
   const [mode, setMode] = useState('');
   const [settings, setSettings] = useState<Settings>(defaults);
-  const [theme, setTheme] = useState<'light' | 'dark'>(
-    () => (localStorage.getItem('jp.theme') as any) || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),
-  );
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => (localStorage.getItem('jp.theme.user') as any) || 'light');
   const load = () =>
     api('/api/public/info')
       .then((r) => {
         setMode(r.mode);
         setSettings(r.settings);
+        // Préférences par défaut de la plateforme, si l'utilisateur n'a encore rien choisi
+        if (!localStorage.getItem('jp.lang') && r.settings.default_lang) setDefaultLang(r.settings.default_lang);
+        if (!localStorage.getItem('jp.theme.user') && r.settings.default_theme) setTheme(r.settings.default_theme);
+        const enabled: Lang[] = r.settings.enabled_langs ?? [];
+        const cur = localStorage.getItem('jp.lang') as Lang | null;
+        if (cur && enabled.length && !enabled.includes(cur)) setDefaultLang(r.settings.default_lang ?? enabled[0]);
       })
       .catch(() => {});
   useEffect(() => {
@@ -26,7 +31,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem('jp.theme', theme);
   }, [theme]);
   useEffect(() => {
     const r = document.documentElement.style;
@@ -35,7 +39,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     document.title = settings.platform_name;
   }, [settings]);
   return (
-    <AppCtx.Provider value={{ mode, settings, theme, toggleTheme: () => setTheme((t) => (t === 'dark' ? 'light' : 'dark')), reloadInfo: load }}>
+    <AppCtx.Provider value={{ mode, settings, theme, toggleTheme: () => setTheme((t) => { const n = t === 'dark' ? 'light' : 'dark'; localStorage.setItem('jp.theme.user', n); return n; }), reloadInfo: load }}>
       {children}
     </AppCtx.Provider>
   );

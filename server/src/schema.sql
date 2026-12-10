@@ -178,3 +178,93 @@ CREATE TABLE IF NOT EXISTS audit_log (
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS audit_contest_idx ON audit_log(contest_id);
+
+-- =====================================================================
+-- Refonte 2026 : évolutions ADDITIVES uniquement (aucune donnée supprimée).
+-- =====================================================================
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS kind        text NOT NULL DEFAULT 'association';
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS description text NOT NULL DEFAULT '';
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS logo_url    text;
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS email       text NOT NULL DEFAULT '';
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS phone       text NOT NULL DEFAULT '';
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS active      boolean NOT NULL DEFAULT true;
+
+-- Rôle : 'admin' (administrateur) ou 'observer' (lecture seule). Super-admin = org_id NULL.
+ALTER TABLE admins ADD COLUMN IF NOT EXISTS role text NOT NULL DEFAULT 'admin';
+ALTER TABLE admins ADD COLUMN IF NOT EXISTS last_login_at timestamptz;
+
+ALTER TABLE contests ADD COLUMN IF NOT EXISTS end_date date;
+-- Répartition : all = tous les jurés notent tous les participants ; auto / manual = table juror_participants
+ALTER TABLE contests ADD COLUMN IF NOT EXISTS distribution_mode text NOT NULL DEFAULT 'all';
+ALTER TABLE contests ADD COLUMN IF NOT EXISTS jurors_per_participant int;
+ALTER TABLE contests ADD COLUMN IF NOT EXISTS use_weights boolean NOT NULL DEFAULT false;
+-- Départage configuré par l'administrateur : liste ordonnée d'identifiants de critères (vide = ex æquo)
+ALTER TABLE contests ADD COLUMN IF NOT EXISTS tiebreak_criteria int[] NOT NULL DEFAULT '{}';
+-- Classement définitif : exige toutes les évaluations attendues (true) ou seulement la clôture (false)
+ALTER TABLE contests ADD COLUMN IF NOT EXISTS final_requires_complete boolean NOT NULL DEFAULT true;
+-- Concours existants dont la grille est déjà pondérée : pondération conservée et activée
+UPDATE contests c SET use_weights = true
+ WHERE NOT c.use_weights AND EXISTS (SELECT 1 FROM criteria k WHERE k.contest_id = c.id AND k.weight <> 1);
+
+ALTER TABLE participants ADD COLUMN IF NOT EXISTS active boolean NOT NULL DEFAULT true;
+
+ALTER TABLE assignments ADD COLUMN IF NOT EXISTS last_seen_at timestamptz;
+ALTER TABLE assignments ADD COLUMN IF NOT EXISTS last_login_at timestamptz;
+
+-- Affectation fine juré ↔ participant (répartition automatique ou manuelle)
+CREATE TABLE IF NOT EXISTS juror_participants (
+  contest_id      int NOT NULL REFERENCES contests(id) ON DELETE CASCADE,
+  juror_id        int NOT NULL REFERENCES jurors(id) ON DELETE CASCADE,
+  participant_id  int NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
+  PRIMARY KEY (juror_id, participant_id)
+);
+CREATE INDEX IF NOT EXISTS jp_contest_idx ON juror_participants(contest_id);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id          bigserial PRIMARY KEY,
+  org_id      int REFERENCES organizations(id) ON DELETE CASCADE,
+  contest_id  int REFERENCES contests(id) ON DELETE CASCADE,
+  kind        text NOT NULL,
+  title       text NOT NULL,
+  body        text NOT NULL DEFAULT '',
+  link        text,
+  read_by     int[] NOT NULL DEFAULT '{}',
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS notifications_org_idx ON notifications(org_id, created_at DESC);
+
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS default_lang   text NOT NULL DEFAULT 'fr';
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS enabled_langs  text[] NOT NULL DEFAULT '{fr,en,ar}';
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS default_theme  text NOT NULL DEFAULT 'light';
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS notify_password_requests boolean NOT NULL DEFAULT true;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS notify_juror_finished    boolean NOT NULL DEFAULT true;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS notify_contest_complete  boolean NOT NULL DEFAULT true;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS about_text text NOT NULL DEFAULT '';
+
+/**
+ * Paires (juré, participant) ATTENDUES pour un concours : source unique pour la progression,
+ * les évaluations manquantes, le classement et le droit de noter.
+ * - participant actif ; juré actif ; selon le mode de répartition ;
+ * - plus toute évaluation déjà reçue (jamais perdue), sauf participant retiré.
+ */
+CREATE OR REPLACE FUNCTION expected_pairs(cid int)
+RETURNS TABLE (juror_id int, participant_id int) LANGUAGE sql STABLE AS $$
+  SELECT a.juror_id, p.id
+    FROM assignments a
+    JOIN jurors j ON j.id = a.juror_id
+    JOIN contests c ON c.id = a.contest_id
+    JOIN participants p ON p.contest_id = a.contest_id
+   WHERE a.contest_id = cid AND p.active AND j.active
+     AND (c.distribution_mode = 'all'
+          OR EXISTS (SELECT 1 FROM juror_participants x WHERE x.juror_id = a.juror_id AND x.participant_id = p.id))
+  UNION
+  SELECT e.juror_id, e.participant_id
+    FROM evaluations e JOIN participants p ON p.id = e.participant_id
+   WHERE e.contest_id = cid AND p.active
+$$;
+
+-- Nouvelle charte (bleu nuit / violet / or) : appliquée seulement si les couleurs d'origine n'ont jamais été personnalisées
+UPDATE settings SET primary_color = '#0d1442' WHERE primary_color = '#0b1a33';
+UPDATE settings SET accent_color  = '#f5b800' WHERE accent_color  = '#c9a227';
+ALTER TABLE settings ALTER COLUMN primary_color SET DEFAULT '#0d1442';
+ALTER TABLE settings ALTER COLUMN accent_color  SET DEFAULT '#f5b800';

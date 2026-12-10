@@ -22,12 +22,14 @@ export function Exports({ contest }: { contest: any }) {
       <h2>Exports {contest.final_ranking ? '(classement définitif)' : '(classement provisoire)'}</h2>
       <div className="export-grid">
         <Btn path="report.pdf" label="Rapport final du concours" kind="pdf" />
-        <Btn path="ranking.pdf" label="Classement général" kind="pdf" />
-        <Btn path="results.xlsx" label="Tableau Excel complet (classement, notes, jurés, manquantes, grille)" kind="xlsx" />
+        <Btn path="ranking.pdf" label="Classement (PDF)" kind="pdf" />
+        <Btn path="results.xlsx" label="Résultats Excel complets (classement, notes, jurés, manquantes, grille)" kind="xlsx" />
+        <Btn path="participants.xlsx" label="Liste des participants" kind="xlsx" />
+        <Btn path="missing.pdf" label="Évaluations manquantes" kind="pdf" />
       </div>
       <div className="export-grid">
         <div className="export-pick">
-          <label className="field"><span>Rapport par juré</span>
+          <label className="field"><span>Récapitulatif par juré</span>
             <select value={j} onChange={(e) => setJ(e.target.value)}><option value="">— Choisir un juré —</option>{(jurors.data ?? []).map((x) => <option key={x.id} value={x.id}>{x.display_name}</option>)}</select></label>
           <button className="btn btn-ghost" disabled={!j || !!busy} onClick={() => go(`juror/${j}.pdf`)}>Télécharger le PDF</button>
         </div>

@@ -5,7 +5,12 @@ import { I18nProvider } from './lib/i18n';
 import { AppProvider } from './lib/app';
 import { App } from './App';
 import { startOutboxSync } from './lib/outbox';
+import '@fontsource/poppins/latin-400.css';
+import '@fontsource/poppins/latin-500.css';
+import '@fontsource/poppins/latin-600.css';
+import '@fontsource/poppins/latin-700.css';
 import './styles.css';
+import './refonte.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

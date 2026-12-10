@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, ApiError, tokens } from '../lib/api';
-import { Prefs, useOnline } from '../lib/app';
+import { useOnline } from '../lib/app';
+import { Icon, LangSelect, Logo, useOutside } from '../lib/ui';
 import { useI18n } from '../lib/i18n';
 import { outbox } from '../lib/outbox';
 
@@ -46,24 +47,64 @@ export function usePending(cid: number, jid?: number) {
   return list;
 }
 
-export function JuryHeader({ contest, right, back }: { contest?: { name: string; logo_url?: string | null }; right?: ReactNode; back?: string }) {
+/** En-tête jury : concours (avec sélecteur si plusieurs affectations), état de connexion, langue, déconnexion. */
+export function JuryHeader({ cid, contest, back, title, onLogout }: {
+  cid: string; contest?: { name: string; logo_url?: string | null }; back?: string; title?: ReactNode; onLogout?: () => void;
+}) {
   const online = useOnline();
   const { t } = useI18n();
+  const nav = useNavigate();
+  const [mine, setMine] = useState<{ id: number; name: string; status: string }[]>([]);
+  const [open, setOpen] = useState(false);
+  const ref = useOutside<HTMLDivElement>(() => setOpen(false));
+  useEffect(() => {
+    const s = tokens.jury(cid);
+    if (s) api<any[]>(`/api/jury/contests?c=${cid}&j=${s.jurorId}`, { token: s.token }).then(setMine).catch(() => {});
+  }, [cid]);
+  async function switchTo(id: number) {
+    setOpen(false);
+    if (String(id) === cid) return;
+    if (!tokens.jury(id)) {
+      try {
+        const r = await api('/api/jury/switch', { body: { contestId: id }, token: tokens.jury(cid)?.token });
+        tokens.setJury(id, { token: r.token, jurorId: r.juror.id, name: r.juror.display_name });
+      } catch (e) {
+        alert((e as any)?.message ?? String(e));
+        return;
+      }
+    }
+    nav(`/c/${id}/participants`);
+  }
+  const logout = onLogout ?? (() => { tokens.setJury(cid, null); nav('/'); });
   return (
-    <header className="jury-header">
+    <header className="jury-header2">
       <div className="jh-left">
-        {back && (
-          <Link to={back} className="back-btn" aria-label={t('back')}>
-            <span className="flip">←</span>
-          </Link>
-        )}
+        {back && <Link to={back} className="round-btn ghost" aria-label={t('back')}><Icon name="arrowL" className="flip" /></Link>}
+        <Link to="/" className="jh-brand" aria-label="JURY PRO"><Logo compact /></Link>
         {contest?.logo_url && <img src={contest.logo_url} alt="" className="jh-logo" />}
-        <div className="jh-title">{contest?.name ?? 'JURY PRO'}</div>
+        <div className="jh-text">
+          {title ?? (
+            <div className="dd" ref={ref}>
+              <button className="contest-switch" onClick={() => mine.length > 1 && setOpen(!open)} aria-haspopup={mine.length > 1 ? 'listbox' : undefined} aria-expanded={open}>
+                <small>{t('contest')} :</small> <strong>{contest?.name ?? '…'}</strong>{mine.length > 1 && <Icon name="chevronD" size={16} />}
+              </button>
+              {open && (
+                <ul className="dd-menu" role="listbox">
+                  {mine.map((m) => (
+                    <li key={m.id}><button role="option" aria-selected={String(m.id) === cid} className={String(m.id) === cid ? 'on' : ''} disabled={m.status !== 'ongoing' && String(m.id) !== cid} onClick={() => switchTo(m.id)}>
+                      {m.name} {m.status !== 'ongoing' && <small className="muted">· {t(`st_${m.status}` as any)}</small>}
+                    </button></li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
       </div>
       <div className="jh-right">
-        <span className={`net ${online ? 'on' : 'off'}`}>{online ? t('online') : t('offline')}</span>
-        {right}
-        <Prefs compact />
+        <span className={`net2 ${online ? 'on' : 'off'}`} title={online ? t('online') : t('offline')}><Icon name={online ? 'wifi' : 'wifiOff'} size={16} /><span>{online ? t('online') : t('offline')}</span></span>
+        <LangSelect />
+        <button className="round-btn ghost" onClick={logout} title={t('logout')} aria-label={t('logout')}><Icon name="logout" size={18} /></button>
       </div>
     </header>
   );

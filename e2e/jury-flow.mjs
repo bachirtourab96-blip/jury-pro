@@ -21,12 +21,13 @@ async function juryRun(deviceName, user, contestName, tag) {
   const page = await ctx.newPage();
   page.on('pageerror', (e) => console.error('pageerror', e.message));
   await page.goto(BASE);
-  await page.getByText('BIENVENUE SUR JURY PRO').waitFor();
-  const cards = await page.locator('.contest-card:not(.skeleton)').count();
+  await page.getByText('Bienvenue sur').waitFor();
+  await page.locator('.hcard:not(.skeleton)').first().waitFor();
+  const cards = await page.locator('.hcard:not(.skeleton)').count();
   check(`[${tag}] TEST 1 — accueil : ${cards} concours affichés`, cards >= 3);
   await page.screenshot({ path: `${OUT}/${tag}-1-accueil.png` });
 
-  await page.locator('.contest-card', { hasText: contestName }).click();
+  await page.locator('.hcard', { hasText: contestName }).locator('[data-testid^="contest-"]').click();
   await page.getByRole('button', { name: 'SE CONNECTER' }).waitFor();
   check(`[${tag}] TEST 2/3 — sélection puis écran d'identification`, page.url().includes('/login'));
   await page.fill('input[name=username]', user);
@@ -37,7 +38,7 @@ async function juryRun(deviceName, user, contestName, tag) {
   await page.fill('input[name=password]', 'Jury2026!');
   await page.screenshot({ path: `${OUT}/${tag}-2-identification.png` });
   await page.getByRole('button', { name: 'SE CONNECTER' }).click();
-  await page.getByText('PARTICIPANTS À ÉVALUER').waitFor();
+  await page.locator('.pcard').first().waitFor();
   await page.screenshot({ path: `${OUT}/${tag}-3-participants.png` });
   return { ctx, page };
 }
@@ -49,25 +50,25 @@ await ap.goto(`${BASE}/admin/login`);
 await ap.fill('input[name=username]', 'admin');
 await ap.fill('input[name=password]', 'Admin2026!');
 await ap.getByRole('button', { name: 'SE CONNECTER' }).click();
-await ap.getByText('Tableau de bord général').waitFor();
+await ap.locator('.kpis').waitFor();
 await ap.screenshot({ path: `${OUT}/admin-1-tableau-de-bord.png` });
-await ap.goto(`${BASE}/admin/concours/1/suivi`);
-await ap.getByText('Progression par juré').waitFor();
+await ap.goto(`${BASE}/admin/concours/1/evaluations`);
+await ap.getByText('Suivi en temps réel').first().waitFor();
 await ap.locator('.live-dot.on').waitFor({ timeout: 10000 });
 
 const { ctx, page } = await juryRun('iPad Pro 11', 'jury1', "DJIB'UP", 'ipad');
-const labels = await page.locator('.pc-label').allTextContents();
+const labels = await page.locator('.pcard-label').allTextContents();
 check('[ipad] TEST 5 — mode anonyme : uniquement des numéros', labels.length === 8 && labels.every((l) => /^Participant DJU-\d{3}$/.test(l)));
 check('[ipad] TEST 7 — liste complète (8 participants)', labels.length === 8);
 
 await page.locator('[data-testid="participant-DJU-001"]').click();
-await page.getByText("VALIDER L'ÉVALUATION").waitFor();
+await page.getByTestId('validate').waitFor();
 check('[ipad] TEST 8 — page de notation du participant DJU-001', (await page.getByTestId('participant-label').textContent()) === 'Participant DJU-001');
-const critLabels = await page.locator('.crit-label').allTextContents();
+const critLabels = await page.locator('.crit2-label').allTextContents();
 check('[ipad] TEST 9 — grille DJIB\'UP (5 critères)', critLabels.length === 5 && critLabels[0].includes('Écriture humoristique'));
 // Validation bloquée si champs vides
 await page.getByTestId('validate').click();
-check('[ipad] champs obligatoires signalés', (await page.locator('.crit-row.invalid').count()) === 5);
+check('[ipad] champs obligatoires signalés', (await page.locator('.crit2.invalid').count()) === 5);
 // Dépassement du maximum
 await page.getByTestId('score-1').fill('30');
 check('[ipad] maximum respecté (30 > 25 signalé)', (await page.locator('.crit-error').first().textContent()).includes('25'));
@@ -91,8 +92,8 @@ check('Admin — TEST 12 — évaluation reçue en temps réel', true);
 await ap.screenshot({ path: `${OUT}/admin-2-suivi-temps-reel.png` });
 
 // TEST 14 : verrouillage
-await page.getByRole('button', { name: 'RETOUR À LA LISTE' }).click();
-await page.getByText('PARTICIPANTS À ÉVALUER').waitFor();
+await page.goto(`${BASE}/c/1/participants`);
+await page.locator('.pcard').first().waitFor();
 check('[ipad] statut « Évaluation validée » sur la carte', (await page.locator('[data-testid="participant-DJU-001"] .pstatus').textContent()).includes('Évaluation validée'));
 await page.locator('[data-testid="participant-DJU-001"]').click();
 await page.locator('.alert-lock').waitFor();
@@ -102,7 +103,7 @@ await page.goBack();
 // TEST 15 : participant suivant, puis tous les autres
 await page.locator('[data-testid="participant-DJU-002"]').click();
 for (let n = 2; n <= 8; n++) {
-  await page.getByText("VALIDER L'ÉVALUATION").waitFor();
+  await page.getByTestId('validate').waitFor();
   const lbl = await page.getByTestId('participant-label').textContent();
   if (n === 3) check('[ipad] TEST 15 — « Participant suivant » ouvre DJU-003', lbl === 'Participant DJU-003');
   for (let i = 1; i <= 5; i++) await page.getByTestId(`score-${i}`).fill(String(10 + (n % 5)));
@@ -117,7 +118,7 @@ await page.screenshot({ path: `${OUT}/ipad-7-felicitations.png` });
 await page.getByTestId('finish').click();
 await page.getByTestId('session-closed').waitFor();
 check('[ipad] TEST 16 — fin de session enregistrée', true);
-await ap.locator('.jp-row.done', { hasText: 'Hassan Ali' }).waitFor({ timeout: 8000 });
+await ap.locator('tr', { hasText: 'Hassan Ali' }).locator('.jst-done').first().waitFor({ timeout: 8000 });
 check('Admin — fin de session du juré signalée', true);
 await ctx.close();
 
@@ -125,7 +126,7 @@ await ctx.close();
 const t2 = await browser.newContext({ ...devices['Galaxy Tab S4'] });
 const p2 = await t2.newPage();
 await p2.goto(BASE);
-await p2.locator('.contest-card', { hasText: 'Concours de danse' }).click();
+await p2.locator('.hcard', { hasText: 'Concours de danse' }).locator('[data-testid^="contest-"]').click();
 await p2.fill('input[name=username]', 'jury2');
 await p2.fill('input[name=password]', 'Jury2026!');
 await p2.getByRole('button', { name: 'SE CONNECTER' }).click();
@@ -135,11 +136,11 @@ await p2.screenshot({ path: `${OUT}/android-1-non-autorise.png` });
 await t2.close();
 
 const { ctx: c3, page: p3 } = await juryRun('Galaxy Tab S4', 'jury4', 'Concours de danse', 'android');
-const named = await p3.locator('.pc-label').allTextContents();
+const named = await p3.locator('.pcard-label').allTextContents();
 check('[android] TEST 6 — mode nominatif : noms affichés', named.includes('Troupe Ardo') && named.includes('Fatouma Hassan'));
-await p3.locator('.participant-card', { hasText: 'Troupe Daallo' }).click();
-await p3.getByText("VALIDER L'ÉVALUATION").waitFor();
-const crit2 = await p3.locator('.crit-label').allTextContents();
+await p3.locator('.pcard', { hasText: 'Troupe Daallo' }).click();
+await p3.getByTestId('validate').waitFor();
+const crit2 = await p3.locator('.crit2-label').allTextContents();
 check('[android] TEST 9 — grille différente (danse : 6 critères dont Oui/Non)', crit2.length === 6 && (await p3.locator('.yesno').count()) === 1);
 for (const [i, v] of ['25,5', '20', '17.5', '12', '9'].entries()) await p3.getByTestId(`score-${i + 1}`).fill(v);
 await p3.getByRole('radio', { name: /Oui/ }).click();
@@ -163,8 +164,9 @@ await c3.close();
 const t4 = await browser.newContext({ ...devices['iPad Mini'], colorScheme: 'dark' });
 const p4 = await t4.newPage();
 await p4.goto(BASE);
-await p4.getByRole('button', { name: 'ع' }).click();
-await p4.getByText('مرحبًا بكم في JURY PRO').waitFor();
+await p4.locator('.lang-btn').first().click();
+await p4.getByRole('option', { name: /العربية/ }).click();
+await p4.locator('html[dir=rtl]').waitFor();
 check('Interface arabe RTL', (await p4.evaluate(() => document.documentElement.dir)) === 'rtl');
 await p4.screenshot({ path: `${OUT}/ipad-mini-arabe-sombre.png` });
 await t4.close();
@@ -177,15 +179,37 @@ await ap.goto(`${BASE}/admin/concours/1/criteres`);
 await ap.getByText('Grille de notation').waitFor();
 await ap.screenshot({ path: `${OUT}/admin-4-criteres.png` });
 await ap.goto(`${BASE}/admin/jures`);
-await ap.getByText('Gestion des jurés').waitFor();
+await ap.locator('table').first().waitFor();
 await ap.screenshot({ path: `${OUT}/admin-5-jures.png` });
 await ap.goto(`${BASE}/admin/concours/4/exports`);
 const [dl] = await Promise.all([ap.waitForEvent('download'), ap.getByText('Rapport final du concours').click()]);
 check('Admin — export PDF téléchargé', (await dl.suggestedFilename()).endsWith('.pdf'));
 await dl.saveAs(`${OUT}/rapport_final_photo.pdf`);
-const [dl2] = await Promise.all([ap.waitForEvent('download'), ap.getByText('Tableau Excel complet', { exact: false }).click()]);
+const [dl2] = await Promise.all([ap.waitForEvent('download'), ap.getByText('Résultats Excel complets', { exact: false }).click()]);
 check('Admin — export Excel téléchargé', (await dl2.suggestedFilename()).endsWith('.xlsx'));
 await dl2.saveAs(`${OUT}/resultats_photo.xlsx`);
+
+// ---------- Admin : création d'un concours, participant et juré (interface) ----------
+await ap.goto(`${BASE}/admin/concours?new=1`);
+await ap.fill('input[name=name]', 'Concours e2e');
+await ap.selectOption('select[name=org]', { label: 'Organisation musicale' });
+await ap.getByTestId('save-contest').click();
+await ap.waitForURL(/\/admin\/concours\/\d+$/);
+check('Admin — création de concours puis ouverture de sa configuration', true);
+const newId = ap.url().match(/concours\/(\d+)/)[1];
+await ap.goto(`${BASE}/admin/concours/${newId}/participants`);
+await ap.getByTestId('add-participant').click();
+await ap.fill('input[name=full_name]', 'Candidat e2e');
+await ap.locator('.modal button.btn-gold').last().click();
+await ap.locator('td', { hasText: 'Candidat e2e' }).first().waitFor();
+check('Admin — ajout de participant (numéro automatique)', (await ap.locator('tr', { hasText: 'Candidat e2e' }).textContent()).includes('-001'));
+await ap.goto(`${BASE}/admin/concours/${newId}/jures`);
+await ap.getByTestId('add-juror').click();
+await ap.locator('.modal input').first().fill('Juré e2e');
+await ap.locator('.modal button.btn-gold').last().click();
+await ap.locator('.credentials-table').waitFor();
+check('Admin — création de juré : identifiants générés et affichés une fois', (await ap.locator('.credentials-table code').count()) >= 2);
+await ap.screenshot({ path: `${OUT}/admin-6-identifiants.png` });
 
 await browser.close();
 const ok = results.filter((r) => r[1]).length;

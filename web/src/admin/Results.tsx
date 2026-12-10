@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { fmtDate, fmtNum } from '../lib/app';
+import { Icon } from '../lib/ui';
 import { errText, useAdminApi, useLive, useLoad, useToast } from './kit';
 
 /** G. Résultats et classements. */
@@ -36,7 +37,7 @@ export function Results({ contest, onChange }: { contest: any; onChange: () => v
           {!data.final && (
             <>
               <button className="btn btn-gold" disabled={!data.canFinalize} onClick={finalize}>Établir le classement définitif</button>
-              {!data.canFinalize && <span className="muted small">{contest.status !== 'closed' ? 'Disponible après la clôture du concours.' : P.missing ? `${P.missing} évaluation(s) attendue(s) manquante(s).` : ''}</span>}
+              {!data.canFinalize && <span className="muted small">{contest.status !== 'closed' ? 'Disponible après la clôture du concours.' : P.missing && data.rules.final_requires_complete ? `${P.missing} évaluation(s) attendue(s) manquante(s).` : ''}</span>}
             </>
           )}
           {data.final && <span className="badge status-closed">Classement définitif établi le {fmtDate(data.contest.final_ranking_at)}</span>}
@@ -45,6 +46,7 @@ export function Results({ contest, onChange }: { contest: any; onChange: () => v
             : <button className="btn btn-primary" onClick={() => publish(true)}>Publier les résultats</button>)}
         </div>
       </section>
+      <RulesPanel contest={contest} data={data} onSaved={() => { reload(); onChange(); }} />
       <section className="panel">
         <div className="chips">
           <button className={`chip ${view === 'prov' ? 'on' : ''}`} onClick={() => setView('prov')}>Classement provisoire</button>
@@ -61,7 +63,7 @@ export function Results({ contest, onChange }: { contest: any; onChange: () => v
                   <td><code>{r.code}</code> {r.full_name}</td>
                   <td className="num"><strong>{fmtNum(r.average)}</strong> / {fmtNum(r.max_total)}</td>
                   <td className="num">{r.eval_count}/{r.expected}</td>
-                  <td>{r.tie && <span className="badge badge-warn">Égalité</span>} {!r.complete && <span className="badge badge-muted">Incomplet</span>}</td>
+                  <td>{r.tie && <span className="badge badge-warn">Ex æquo</span>} {r.decided_by_tiebreak && <span className="badge">Départagé</span>} {!r.complete && <span className="badge badge-muted">Incomplet</span>}</td>
                 </tr>
               ))}
             </tbody>
@@ -85,5 +87,48 @@ export function Results({ contest, onChange }: { contest: any; onChange: () => v
         )}
       </section>
     </>
+  );
+}
+
+/** Règles configurées par l'administrateur : aucun départage automatique n'est inventé. */
+function RulesPanel({ contest, data, onSaved }: { contest: any; data: any; onSaved: () => void }) {
+  const call = useAdminApi();
+  const toast = useToast();
+  const [tb, setTb] = useState<number[]>(data.rules.tiebreak_criteria ?? []);
+  const [req, setReq] = useState<boolean>(data.rules.final_requires_complete);
+  const frozen = !!data.final;
+  const dirty = JSON.stringify(tb) !== JSON.stringify(data.rules.tiebreak_criteria ?? []) || req !== data.rules.final_requires_complete;
+  async function save() {
+    try { await call(`/contests/${contest.id}`, { method: 'PUT', body: { tiebreak_criteria: tb, final_requires_complete: req } }); toast('Règles de classement enregistrées.'); onSaved(); }
+    catch (e) { toast(errText(e), 'error'); }
+  }
+  const label = (id: number) => data.criteria.find((c: any) => c.id === id)?.label ?? '?';
+  return (
+    <section className="panel">
+      <h2>Règles de classement</h2>
+      <div className="form-grid">
+        <div className="field">
+          <span>Départage des ex æquo</span>
+          {tb.length ? (
+            <ol className="tb-list">{tb.map((id, i) => (
+              <li key={id}>{i + 1}. Meilleure moyenne en « {label(id)} »
+                {!frozen && <button className="icon-btn sm" onClick={() => setTb(tb.filter((x) => x !== id))} aria-label="Retirer"><Icon name="x" size={14} /></button>}</li>))}
+            </ol>
+          ) : <small>Aucune règle : les participants à égalité restent ex æquo.</small>}
+          {!frozen && data.criteria.some((c: any) => !tb.includes(c.id)) && (
+            <select className="pill-select" value="" onChange={(e) => e.target.value && setTb([...tb, Number(e.target.value)])} aria-label="Ajouter un critère de départage">
+              <option value="">+ Ajouter un critère de départage…</option>
+              {data.criteria.filter((c: any) => !tb.includes(c.id)).map((c: any) => <option key={c.id} value={c.id}>{c.label}</option>)}
+            </select>
+          )}
+        </div>
+        <div className="field">
+          <span>Classement définitif</span>
+          <label className="radio"><input type="radio" checked={req} disabled={frozen} onChange={() => setReq(true)} /> Après clôture, toutes les évaluations attendues reçues</label>
+          <label className="radio"><input type="radio" checked={!req} disabled={frozen} onChange={() => setReq(false)} /> Après clôture, même s'il manque des évaluations</label>
+        </div>
+      </div>
+      {!frozen && <div className="form-actions"><button className="btn btn-gold btn-sm" disabled={!dirty} onClick={save}>Enregistrer les règles</button></div>}
+    </section>
   );
 }

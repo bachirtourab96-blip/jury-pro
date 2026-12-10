@@ -44,7 +44,7 @@ export function Transmitted() {
 
   return (
     <div className="jury-page">
-      <JuryHeader contest={contest} />
+      <JuryHeader cid={cid} contest={contest} />
       <main className="jury-main narrow">
         <div className={`done-card ${ok ? 'ok' : 'pending'}`}>
           <div className="done-icon" aria-hidden>{ok ? '✓' : '⏳'}</div>

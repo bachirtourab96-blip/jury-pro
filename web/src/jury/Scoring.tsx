@@ -5,6 +5,7 @@ import { fmtNum } from '../lib/app';
 import { useI18n } from '../lib/i18n';
 import { outbox, type Pending } from '../lib/outbox';
 import { ErrorBox, JuryHeader, Loading, ProgressBar, useJury, usePending } from './common';
+import { Icon, Microphone } from '../lib/ui';
 
 type Crit = { id: number; label: string; description: string; max_score: number; weight: number; score_type: 'points' | 'yesno'; required: boolean };
 
@@ -93,10 +94,31 @@ export function Scoring() {
     }, 700);
   }
 
+  /** Boutons − / + : pas de 1 (ou 0,5 si décimales autorisées), bornés entre 0 et le maximum. */
+  function bump(c: Crit, dir: 1 | -1) {
+    const step = data.allow_decimals ? 0.5 : 1;
+    const cur = parse(values[c.id]);
+    const base = cur === null || Number.isNaN(cur) ? (dir > 0 ? 0 : c.max_score) : cur + dir * step;
+    const v = Math.min(c.max_score, Math.max(0, Math.round(base / step) * step));
+    setVal(c.id, String(v).replace('.', ','));
+  }
+
+  async function saveDraftNow() {
+    const scores = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, parse(v) ?? null]).filter(([, v]) => v === null || Number.isFinite(v as number)));
+    localStorage.setItem(draftKey, JSON.stringify(scores));
+    clearTimeout(timer.current);
+    try {
+      await call(`/participants/${pid}/draft`, { method: 'PUT', body: { scores } });
+      setSaved(new Date().toLocaleTimeString(locale, { timeStyle: 'short' }));
+    } catch {
+      setSaved(`${t('offline')} · ${new Date().toLocaleTimeString(locale, { timeStyle: 'short' })}`);
+    }
+  }
+
   function askValidate() {
     setTouched(true);
     if (calc.missing.length || Object.keys(calc.errors).length) {
-      document.querySelector('.crit-row.invalid input, .crit-row.invalid button')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      document.querySelector('.crit2.invalid input, .crit2.invalid button')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
     setConfirm(true);
@@ -133,76 +155,96 @@ export function Scoring() {
   const P = data.participant;
   const pct = calc.max ? (calc.total / calc.max) * 100 : 0;
 
+  const step = data.allow_decimals ? 0.5 : 1;
   return (
-    <div className="jury-page scoring">
-      <JuryHeader contest={contest} back={`/c/${cid}/participants`} />
-      <main className="jury-main narrow">
-        <section className="participant-banner">
-          {P.photo_url ? <img src={P.photo_url} alt="" className="pb-photo" /> : <div className="pb-num">{String(P.order_no).padStart(2, '0')}</div>}
-          <div>
-            <h1 data-testid="participant-label">{P.label}</h1>
-            <p className="muted">{t('order')} {P.order_no} · {P.position}/{P.count}</p>
+    <div className="jury-page scoring2">
+      <JuryHeader cid={cid} contest={contest} back={`/c/${cid}/participants`}
+        title={<div className="jh-title2"><strong>{contest?.name}</strong> <span>– {t('notation')}</span></div>} />
+      <div className="score-stage" aria-hidden="true"><div className="stage-lights"><i /><i /><i /></div><Microphone /></div>
+      <main className="jury-main score-main">
+        <section className="pnav">
+          <div className="pnav-id">
+            {P.photo_url ? <img src={P.photo_url} alt="" className="pb-photo" /> : <div className="pb-num">{String(P.order_no).padStart(2, '0')}</div>}
+            <div>
+              <h1 data-testid="participant-label">{P.label}</h1>
+              <p>{t('order')} {P.order_no}{P.name ? ` · ${P.code}` : ''}</p>
+            </div>
+          </div>
+          <div className="pnav-arrows">
+            <span><strong>{P.position}/{P.count}</strong> {t('participantsN')}</span>
+            <button className="round-btn" disabled={!P.prev_id} onClick={() => nav(`/c/${cid}/p/${P.prev_id}`)} aria-label={t('prev')}><Icon name="chevronL" className="flip" /></button>
+            <button className="round-btn" disabled={!P.next_id} onClick={() => nav(`/c/${cid}/p/${P.next_id}`)} aria-label={t('nextShort')}><Icon name="chevronR" className="flip" /></button>
           </div>
         </section>
 
-        {locked && <div className="alert alert-lock">🔒 {pendingHere ? t('pendingMsg') : t('lockedMsg')}</div>}
-        {reopened && <div className="alert alert-warn">{t('reopenedMsg')}</div>}
-        {err ? <div className="alert alert-error" role="alert">{te(err)}{(err as any)?.body?.errors?.map((x: any) => <div key={x.criterionId}>{x.message}</div>)}</div> : null}
+        <section className="panel-light grid-panel">
+          <div className="grid-head">
+            <h2><Icon name="clipboard" /> {t('gridTitle')}</h2>
+            <div className="grid-total">{t('total')} : <strong>{fmtNum(calc.total, locale)}</strong> / {fmtNum(calc.max, locale)}</div>
+          </div>
 
-        <ol className="crit-list">
-          {criteria.map((c, i) => {
-            const v = values[c.id] ?? '';
-            const bad = touched && (calc.errors[c.id] || calc.missing.includes(c.id));
-            const live = calc.errors[c.id];
-            return (
-              <li key={c.id} className={`crit-row ${bad || live ? 'invalid' : ''}`}>
-                <div className="crit-info">
-                  <div className="crit-label">
-                    <span className="crit-idx">{i + 1}</span>
-                    {c.label}
-                    {c.required ? <span className="req" title={t('required')}>*</span> : <span className="opt">{t('optional')}</span>}
+          {locked && <div className="alert alert-lock"><Icon name="lock" size={18} /> {pendingHere ? t('pendingMsg') : t('lockedMsg')}</div>}
+          {reopened && <div className="alert alert-warn">{t('reopenedMsg')}</div>}
+          {err ? <div className="alert alert-error" role="alert">{te(err)}{(err as any)?.body?.errors?.map((x: any) => <div key={x.criterionId}>{x.message}</div>)}</div> : null}
+
+          <ol className="crit-list2">
+            {criteria.map((c, i) => {
+              const v = values[c.id] ?? '';
+              const bad = touched && (calc.errors[c.id] || calc.missing.includes(c.id));
+              const live = calc.errors[c.id];
+              return (
+                <li key={c.id} className={`crit2 ${bad || live ? 'invalid' : ''}`}>
+                  <span className="crit2-idx">{i + 1}</span>
+                  <div className="crit2-info">
+                    <div className="crit2-label">
+                      {c.label}
+                      {c.required ? <span className="req" title={t('required')}>*</span> : <span className="opt">{t('optional')}</span>}
+                      {data.use_weights && c.weight !== 1 && <span className="opt">× {fmtNum(c.weight, locale)}</span>}
+                    </div>
+                    {c.description && <div className="crit2-desc">{c.description}</div>}
                   </div>
-                  {c.description && <div className="crit-desc">{c.description}</div>}
-                  {c.weight !== 1 && <div className="crit-desc">{t('weight')} × {fmtNum(c.weight, locale)}</div>}
-                </div>
-                {c.score_type === 'yesno' ? (
-                  <div className="yesno" role="radiogroup" aria-label={c.label}>
-                    <button type="button" role="radio" aria-checked={v === String(c.max_score)} className={v === String(c.max_score) ? 'on' : ''} disabled={locked} onClick={() => setVal(c.id, String(c.max_score))}>
-                      {t('yes')} <small>({fmtNum(c.max_score, locale)})</small>
-                    </button>
-                    <button type="button" role="radio" aria-checked={v === '0'} className={v === '0' ? 'on' : ''} disabled={locked} onClick={() => setVal(c.id, '0')}>
-                      {t('no')} <small>(0)</small>
-                    </button>
-                  </div>
-                ) : (
-                  <div className="score-input">
-                    <input
-                      type="text"
-                      inputMode={data.allow_decimals ? 'decimal' : 'numeric'}
-                      enterKeyHint="next"
-                      aria-label={`${c.label} (${t('max')} ${c.max_score})`}
-                      value={v}
-                      disabled={locked}
-                      placeholder="—"
-                      onChange={(e) => setVal(c.id, e.target.value)}
-                      onFocus={(e) => e.target.select()}
-                      data-testid={`score-${i + 1}`}
-                    />
-                    <span className="score-max">/ {fmtNum(c.max_score, locale)}</span>
-                  </div>
-                )}
-                {(live || (touched && calc.missing.includes(c.id))) && (
-                  <div className="crit-error">{live ? `${t('max')} ${fmtNum(c.max_score, locale)} · ${live}` : t('required')}</div>
-                )}
-              </li>
-            );
-          })}
-        </ol>
+                  {c.score_type === 'yesno' ? (
+                    <div className="yesno" role="radiogroup" aria-label={c.label}>
+                      <button type="button" role="radio" aria-checked={v === String(c.max_score)} className={v === String(c.max_score) ? 'on' : ''} disabled={locked} onClick={() => setVal(c.id, String(c.max_score))}>
+                        {t('yes')} <small>({fmtNum(c.max_score, locale)})</small>
+                      </button>
+                      <button type="button" role="radio" aria-checked={v === '0'} className={v === '0' ? 'on' : ''} disabled={locked} onClick={() => setVal(c.id, '0')}>
+                        {t('no')} <small>(0)</small>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="stepper">
+                      <button type="button" className="step-btn" disabled={locked} onClick={() => bump(c, -1)} aria-label={`${t('decreaseScore')} ${c.label}`}><Icon name="minus" /></button>
+                      <input
+                        type="text"
+                        inputMode={data.allow_decimals ? 'decimal' : 'numeric'}
+                        enterKeyHint="next"
+                        aria-label={`${c.label} (${t('max')} ${c.max_score})`}
+                        value={v}
+                        disabled={locked}
+                        placeholder="—"
+                        onChange={(e) => setVal(c.id, e.target.value)}
+                        onFocus={(e) => e.target.select()}
+                        data-testid={`score-${i + 1}`}
+                      />
+                      <button type="button" className="step-btn" disabled={locked} onClick={() => bump(c, 1)} aria-label={`${t('increaseScore')} ${c.label}`}><Icon name="plus" /></button>
+                      <span className="score-max">/ {fmtNum(c.max_score, locale)}</span>
+                    </div>
+                  )}
+                  {(live || (touched && calc.missing.includes(c.id))) && (
+                    <div className="crit-error">{live ? `${t('max')} ${fmtNum(c.max_score, locale)} · ${live}` : t('required')}</div>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+          {data.allow_decimals && <p className="muted small">± {fmtNum(step, locale)} · {t('max')} 2 déc.</p>}
+        </section>
       </main>
 
-      <footer className="score-bar">
+      <footer className="score-bar2">
         <div className="sb-total">
-          <span>{t('total')}</span>
+          <span>{t('totalGeneral')}</span>
           <strong data-testid="total">{fmtNum(calc.total, locale)}</strong>
           <span>/ {fmtNum(calc.max, locale)}</span>
           <ProgressBar value={pct} />
@@ -210,9 +252,11 @@ export function Scoring() {
             {touched && calc.missing.length > 0 ? <span className="danger">{calc.missing.length} {t('missingRequired')}</span> : saved && !locked ? `✓ ${t('savedLocal')} ${saved}` : ' '}
           </small>
         </div>
-        {!locked && (
-          <button className="btn btn-gold btn-xl" onClick={askValidate} data-testid="validate">{t('validate')}</button>
-        )}
+        <div className="sb-actions">
+          <button className="btn btn-outline" onClick={() => nav(`/c/${cid}/participants`)}><Icon name="arrowL" size={18} className="flip" /> {t('back')}</button>
+          {!locked && <button className="btn btn-outline" onClick={saveDraftNow} data-testid="save-draft"><Icon name="save" size={18} /> {t('saveDraft')}</button>}
+          {!locked && <button className="btn btn-gold btn-lg" onClick={askValidate} data-testid="validate"><Icon name="check" size={18} /> {t('validate')}</button>}
+        </div>
       </footer>
 
       {confirm && (

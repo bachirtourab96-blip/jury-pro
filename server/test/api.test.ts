@@ -305,3 +305,131 @@ describe('JURY PRO — scénarios obligatoires', () => {
     expect(r.body.participants.map((p: any) => p.code)).toEqual(['CHA-005', 'CHA-006']);
   });
 });
+
+describe('JURY PRO — refonte : rôles, isolation, répartition, règles', () => {
+  const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
+
+  it('Organisations — création par le super-admin, isolation stricte, désactivation bloquante', async () => {
+    const sup = await adminToken();
+    const org = await adminToken('djibup.admin', 'Djibup2026!');
+    // un administrateur d'organisation ne crée pas d'organisation et ne modifie pas celle des autres
+    await request(app).post('/api/admin/organizations').set(auth(org)).send({ name: 'Pirate', kind: 'association' }).expect(403);
+    const others = await one(`SELECT id FROM organizations WHERE name='Association culturelle'`);
+    await request(app).put(`/api/admin/organizations/${others.id}`).set(auth(org)).send({ name: 'Piraté' }).expect(403);
+    const mine = (await request(app).get('/api/admin/organizations').set(auth(org)).expect(200)).body;
+    expect(mine).toHaveLength(1);
+    // il peut modifier sa propre fiche, mais pas se réactiver/désactiver
+    const upd = await request(app).put(`/api/admin/organizations/${mine[0].id}`).set(auth(org)).send({ phone: '+253 21 00 00 00', active: false }).expect(200);
+    expect(upd.body.active).toBe(true);
+    // super-admin : nouvelle organisation + administrateur, puis désactivation => connexion refusée
+    const o = await request(app).post('/api/admin/organizations').set(auth(sup)).send({ name: 'Université test', kind: 'universite' }).expect(201);
+    await request(app).post('/api/admin/admins').set(auth(sup)).send({ username: 'univ.admin', display_name: 'Admin Univ', password: 'Universite2026!', org_id: o.body.id }).expect(201);
+    expect(await adminToken('univ.admin', 'Universite2026!')).toBeTruthy();
+    await request(app).put(`/api/admin/organizations/${o.body.id}`).set(auth(sup)).send({ active: false }).expect(200);
+    const r = await request(app).post('/api/admin/login').send({ username: 'univ.admin', password: 'Universite2026!' });
+    expect(r.status).toBeGreaterThanOrEqual(401);
+    // un administrateur d'organisation ne voit que les comptes de son organisation
+    const admins = (await request(app).get('/api/admin/admins').set(auth(org)).expect(200)).body;
+    expect(admins.every((a: any) => a.org_id === mine[0].id)).toBe(true);
+  });
+
+  it('Observateur — consultation seule, toute modification refusée côté serveur', async () => {
+    const org = await adminToken('djibup.admin', 'Djibup2026!');
+    await request(app).post('/api/admin/admins').set(auth(org)).send({ username: 'djibup.obs', display_name: 'Observateur', password: 'Observe2026!', role: 'observer' }).expect(201);
+    const obs = await adminToken('djibup.obs', 'Observe2026!');
+    const me = (await request(app).get('/api/admin/me').set(auth(obs)).expect(200)).body;
+    expect(me.access).toBe('observer');
+    const list = (await request(app).get('/api/admin/contests').set(auth(obs)).expect(200)).body;
+    expect(list.map((c: any) => c.name)).toEqual(["DJIB'UP"]);
+    await request(app).post(`/api/admin/contests/${ids.contests.DJU.id}/participants`).set(auth(obs)).send({ full_name: 'Intrus' }).expect(403);
+    await request(app).put(`/api/admin/contests/${ids.contests.DJU.id}`).set(auth(obs)).send({ name: 'X' }).expect(403);
+    await request(app).get(`/api/admin/contests/${ids.contests.DAN.id}`).set(auth(obs)).expect(404);
+  });
+
+  it('Jurés — import en masse, identifiants automatiques, affectation et retrait', async () => {
+    const a = await adminToken();
+    const csv = 'Nom;E-mail\nFatima Ali;fatima@example.org\nAbdi Houssein;\n';
+    const r = await request(app).post('/api/admin/jurors/import').set(auth(a)).field('contestId', String(ids.contests.CHA.id))
+      .attach('file', Buffer.from(csv), 'jures.csv').expect(201);
+    expect(r.body.imported).toBe(2);
+    expect(r.body.jurors.map((j: any) => j.username)).toEqual(['f.ali', 'a.houssein']);
+    for (const j of r.body.jurors) expect(j.password.length).toBeGreaterThanOrEqual(8);
+    const assigned = (await request(app).get(`/api/admin/contests/${ids.contests.CHA.id}/jurors`).set(auth(a)).expect(200)).body;
+    expect(assigned.map((j: any) => j.username)).toEqual(expect.arrayContaining(['f.ali', 'a.houssein']));
+    // un juré sans évaluation peut être retiré du concours puis réaffecté
+    const jid = r.body.jurors[1].id;
+    await request(app).delete(`/api/admin/contests/${ids.contests.CHA.id}/jurors/${jid}`).set(auth(a)).expect(200);
+    await request(app).post(`/api/admin/contests/${ids.contests.CHA.id}/jurors`).set(auth(a)).send({ jurorIds: [jid] }).expect(200);
+    // la réinitialisation génère un nouveau mot de passe
+    const reset = await request(app).post(`/api/admin/jurors/${jid}/reset-password`).set(auth(a)).send({}).expect(200);
+    expect(reset.body.password).toBeTruthy();
+  });
+
+  it('Répartition automatique — chaque juré ne voit et ne note que ses participants', async () => {
+    const a = await adminToken();
+    const cid = ids.contests.CHA.id;
+    const pv = await request(app).post(`/api/admin/contests/${cid}/distribution/preview`).set(auth(a)).send({ mode: 'auto', k: 1 }).expect(200);
+    expect(pv.body.summary.uncovered).toBe(0);
+    expect(pv.body.summary.perParticipant.every((p: any) => p.count === 1)).toBe(true);
+    await request(app).put(`/api/admin/contests/${cid}/distribution`).set(auth(a)).send({ mode: 'auto', k: 1 }).expect(200);
+    // ouverture par une modification partielle (statut seul)
+    await request(app).put(`/api/admin/contests/${cid}`).set(auth(a)).send({ status: 'ongoing' }).expect(200);
+    const d = (await request(app).get(`/api/admin/contests/${cid}/distribution`).set(auth(a)).expect(200)).body;
+    const fa = await one(`SELECT id FROM jurors WHERE username='f.ali'`);
+    const mine = d.pairs.filter((p: any) => p.juror_id === fa.id).map((p: any) => p.participant_id);
+    const pw = (await request(app).post(`/api/admin/jurors/${fa.id}/reset-password`).set(auth(a)).send({ password: 'FatimaAli2026!' }).expect(200));
+    expect(pw.status).toBe(200);
+    const t = await juryToken(cid, 'f.ali').catch(() => '');
+    const tok = t || (await juryLogin(cid, 'f.ali', 'FatimaAli2026!')).body.token;
+    const list = (await request(app).get('/api/jury/participants').set(auth(tok)).expect(200)).body;
+    expect(list.map((p: any) => p.id).sort()).toEqual([...mine].sort());
+    const other = d.participants.find((p: any) => !mine.includes(p.id));
+    if (other) await request(app).get(`/api/jury/participants/${other.id}`).set(auth(tok)).expect(404);
+  });
+
+  it('Mot de passe oublié — réponse générique, administration notifiée, aucun compte modifié', async () => {
+    const before = await one(`SELECT password_hash FROM jurors WHERE username='jury1'`);
+    const r1 = await request(app).post('/api/jury/forgot-password').send({ contestId: ids.contests.DJU.id, username: 'jury1' }).expect(200);
+    const r2 = await request(app).post('/api/jury/forgot-password').send({ contestId: ids.contests.DJU.id, username: 'inconnu' }).expect(200);
+    expect(r1.body.message).toBe(r2.body.message);
+    const after = await one(`SELECT password_hash FROM jurors WHERE username='jury1'`);
+    expect(after.password_hash).toBe(before.password_hash);
+    const org = await adminToken('djibup.admin', 'Djibup2026!');
+    const n = (await request(app).get('/api/admin/notifications').set(auth(org)).expect(200)).body;
+    expect(n.items.some((x: any) => x.kind === 'password_request')).toBe(true);
+    // l'organisation voisine ne reçoit pas cette notification
+    await request(app).post('/api/admin/admins').set(auth(await adminToken())).send({ username: 'cult.admin', display_name: 'Admin culture', password: 'Culture2026!!', org_id: (await one(`SELECT id FROM organizations WHERE name='Association culturelle'`)).id }).expect(201);
+    const n2 = (await request(app).get('/api/admin/notifications').set(auth(await adminToken('cult.admin', 'Culture2026!!'))).expect(200)).body;
+    expect(n2.items.some((x: any) => x.kind === 'password_request')).toBe(false);
+  });
+
+  it('Participants retirés et règles de départage configurées par l’administrateur', async () => {
+    const a = await adminToken();
+    const cid = ids.contests.DAN.id;
+    const before = (await request(app).get(`/api/admin/contests/${cid}/results`).set(auth(a)).expect(200)).body;
+    // aucune règle de départage par défaut
+    expect(before.rules.tiebreak_criteria ?? before.contest?.tiebreak_criteria ?? []).toEqual([]);
+    const crit = ids.contests.DAN.crit;
+    await request(app).put(`/api/admin/contests/${cid}`).set(auth(a)).send({ tiebreak_criteria: [ids.contests.DJU.crit[0].id] }).expect(400);
+    await request(app).put(`/api/admin/contests/${cid}`).set(auth(a)).send({ tiebreak_criteria: [crit[0].id], final_requires_complete: true }).expect(200);
+    const c = (await request(app).get(`/api/admin/contests/${cid}`).set(auth(a)).expect(200)).body;
+    expect(c.tiebreak_criteria).toEqual([crit[0].id]);
+    // retirer un participant : il sort du classement et des évaluations attendues, ses données restent en base
+    const pid = ids.contests.DAN.parts[ids.contests.DAN.parts.length - 1];
+    const p = (await request(app).get(`/api/admin/contests/${cid}/participants`).set(auth(a)).expect(200)).body.find((x: any) => x.id === pid);
+    await request(app).put(`/api/admin/contests/${cid}/participants/${pid}`).set(auth(a)).send({ ...p, active: false }).expect(200);
+    const after = (await request(app).get(`/api/admin/contests/${cid}/results`).set(auth(a)).expect(200)).body;
+    expect(after.provisional.rows.some((r: any) => r.participant_id === pid)).toBe(false);
+    expect(await one(`SELECT id FROM participants WHERE id=$1`, [pid])).toBeTruthy();
+    await request(app).put(`/api/admin/contests/${cid}/participants/${pid}`).set(auth(a)).send({ ...p, active: true }).expect(200);
+  });
+
+  it('Tableau de bord — statistiques réelles et filtrées par organisation', async () => {
+    const sup = (await request(app).get('/api/admin/dashboard').set(auth(await adminToken())).expect(200)).body;
+    const org = (await request(app).get('/api/admin/dashboard').set(auth(await adminToken('djibup.admin', 'Djibup2026!'))).expect(200)).body;
+    const n = await one(`SELECT count(*)::int n FROM evaluations WHERE status='validated'`);
+    expect(sup.stats.evaluations_done).toBe(n.n);
+    expect(org.contests.map((c: any) => c.name)).toEqual(["DJIB'UP"]);
+    expect(org.stats.evaluations_done).toBeLessThan(sup.stats.evaluations_done);
+  });
+});
