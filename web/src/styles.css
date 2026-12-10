@@ -485,3 +485,21 @@ label.radio small { font-weight: 400; color: var(--muted); }
 @media print {
   .jury-header, .score-bar, .sidebar, .admin-top { display: none; }
 }
+
+/* Grille de critères en cartes sur téléphone */
+@media (max-width: 760px) {
+  .crit-table thead { display: none; }
+  .crit-table, .crit-table tbody, .crit-table tr, .crit-table td, .crit-table tfoot { display: block; width: 100%; }
+  .crit-table tbody tr { border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin-bottom: 12px; position: relative; }
+  .crit-table td { border: 0; padding: 6px 0; text-align: start; }
+  .crit-table td.c-idx { font-weight: 800; color: var(--muted); }
+  .crit-table td[data-label] { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .crit-table td[data-label]::before { content: attr(data-label); font-weight: 600; font-size: .88rem; }
+  .crit-table td[data-label] select { width: auto; flex: 1; max-width: 220px; }
+  .crit-table td.num input { width: 110px; }
+  .crit-table .row-actions { justify-content: flex-start; }
+}
+@media (max-width: 760px) {
+  .form-actions { flex-wrap: wrap; }
+  .form-actions .spacer { display: none; }
+}
