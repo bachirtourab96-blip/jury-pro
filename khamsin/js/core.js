@@ -59,12 +59,6 @@ const archG=(()=>{const s=new THREE.Shape();s.moveTo(-1.5,0);s.lineTo(-1.12,0);s
 // Textures dessinées au canvas
 function tex(w,h,draw,rep=true){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);
   const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;if(rep)t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;return t}
-const plasterT=tex(256,256,(g,w,h)=>{g.fillStyle='#fff';g.fillRect(0,0,w,h);
-  for(let i=0;i<900;i++){g.fillStyle=`rgba(${rnd()<.5?'120,90,60':'255,255,255'},${rnd()*.08})`;g.beginPath();g.arc(rnd()*w,rnd()*h,rnd()*9,0,TAU);g.fill()}
-  for(let i=0;i<14;i++){g.fillStyle='rgba(110,80,50,.07)';g.fillRect(rnd()*w,rnd()*h*.6,2+rnd()*4,40+rnd()*90)}});
-const toleT=tex(256,256,(g,w,h)=>{for(let x=0;x<w;x+=16){const a=g.createLinearGradient(x,0,x+16,0);a.addColorStop(0,'#fff');a.addColorStop(.5,'#c4c4c4');a.addColorStop(1,'#fff');g.fillStyle=a;g.fillRect(x,0,16,h)}
-  for(let i=0;i<60;i++){g.fillStyle=`rgba(130,65,25,${rnd()*.16})`;g.fillRect(rnd()*w,rnd()*h,4+rnd()*20,10+rnd()*50)}g.fillStyle='rgba(70,45,30,.35)';g.fillRect(0,126,w,2);g.fillRect(0,254,w,2)});
-const asphT=tex(256,256,(g,w,h)=>{g.fillStyle='#fff';g.fillRect(0,0,w,h);for(let i=0;i<2600;i++){g.fillStyle=`rgba(${rnd()<.4?'190,150,100':'60,55,50'},${rnd()*.2})`;g.fillRect(rnd()*w,rnd()*h,1+rnd()*4,1+rnd()*4)}});
 const SIGNS=[['Épicerie Chez Fatouma','#0d8f4f','#fff'],['Restaurant yéménite','#c8202c','#ffe27a'],['Boutique Hodan','#e0428c','#fff'],['Boulangerie du Quartier 2','#f2b21d','#5a2408'],
  ['Coiffeur Moussa','#1c5fb8','#fff'],['Skoudehkaris Maman Khadra','#fff3d0','#b01e1e'],['Garage Warsame','#22252b','#ffcf33'],['Pharmacie de l’Indépendance','#fff','#0a8a4a'],
  ['Thé shaah et samboussa','#8b3a1c','#ffe9b8'],['Couture Aïcha','#7a2d8f','#ffd7f0'],['Poisson du Golfe','#1aa0b8','#fff'],['Cyber Balbala','#123c63','#8fe3ff'],
@@ -72,12 +66,3 @@ const SIGNS=[['Épicerie Chez Fatouma','#0d8f4f','#fff'],['Restaurant yéménite
 const signT=tex(1024,1024,(g)=>{SIGNS.forEach(([t,b,f],i)=>{const x=i%2*512,y=(i>>1)*128;g.fillStyle=b;g.fillRect(x,y,512,128);g.strokeStyle=f;g.lineWidth=5;g.strokeRect(x+9,y+9,494,110);
   g.fillStyle=f;g.textAlign='center';g.textBaseline='middle';let s=62;do{g.font=`${s}px Lalezar, Impact, sans-serif`;s-=3}while(g.measureText(t).width>455);g.fillText(t,x+256,y+68)})},false);
 
-const lam=(o)=>new THREE.MeshLambertMaterial({vertexColors:true,...o});
-const M={plaster:lam({map:plasterT}),tole:lam({map:toleT}),plain:lam({}),
-  lit:lam({emissive:0xffc060,emissiveIntensity:0}),
-  road:lam({map:asphT,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-4}),
-  mark:lam({polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-8}),
-  sign:new THREE.MeshLambertMaterial({map:signT,emissive:0xffffff,emissiveMap:signT,emissiveIntensity:.08}),
-  leaf:lam({side:THREE.DoubleSide}),
-  car:new THREE.MeshPhongMaterial({vertexColors:true,shininess:70,specular:0x555555}),
-  terrain:lam({flatShading:true})};
