@@ -29,19 +29,45 @@ const feuT=tex(1024,1024,(g)=>{g.clearRect(0,0,1024,1024);g.lineCap='round';
   for(let i=0;i<620;i++){const a=rnd()*TAU,r=Math.sqrt(rnd())*225,x=768+Math.cos(a)*r,y=256+Math.sin(a)*r;g.fillStyle=['#fff','#d9e0c4','#b9c69c','#e9e6c8'][i%4];g.save();g.translate(x,y);g.rotate(rnd()*TAU);g.beginPath();g.ellipse(0,0,rr(9,17),rr(3.5,6.5),0,0,TAU);g.fill();g.restore()}},false);feuT.anisotropy=8;
 
 // Salissures à grande échelle en coordonnées du monde, communes à toutes les matières
-function patine(m,mode='mur'){m.onBeforeCompile=s=>{s.uniforms.nT={value:noiseT};
+const PH={on:0},PHU={cT:{value:noiseT},sT:{value:noiseT},snT:{value:noiseT},rT:{value:noiseT},fT:{value:noiseT}};
+function patine(m,mode='mur'){m.onBeforeCompile=s=>{s.uniforms.nT={value:noiseT};Object.assign(s.uniforms,PHU);if(PH.on)s.fragmentShader='#define PHOTO\n#define CORAIL '+(mode==='mur'?1:0)+'\n'+s.fragmentShader;
   s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vW;varying vec3 vNW;').replace('#include <project_vertex>','#include <project_vertex>\nvec4 wq=vec4(transformed,1.);vec3 nq=objectNormal;\n#ifdef USE_INSTANCING\nwq=instanceMatrix*wq;nq=mat3(instanceMatrix)*nq;\n#endif\nvW=(modelMatrix*wq).xyz;vNW=mat3(modelMatrix)*nq;');
-  s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D nT;varying vec3 vW;varying vec3 vNW;').replace('#include <color_fragment>','#include <color_fragment>\n'+({
-   mur:'vec2 q=abs(vNW.y)>.6?vW.xz:vec2(vW.x+vW.z,vW.y);float a=texture2D(nT,q*.037).r,b=texture2D(nT,q*.19).g;diffuseColor.rgb*=mix(vec3(.80,.74,.66),vec3(1.08,1.07,1.05),smoothstep(.2,.75,a*.65+b*.35));',
+  s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D nT,cT,sT,snT,rT,fT;varying vec3 vW;varying vec3 vNW;').replace('#include <color_fragment>','#include <color_fragment>\n'+({
+   mur:`vec2 q=abs(vNW.y)>.6?vW.xz:vec2(vW.x+vW.z,vW.y);float a=texture2D(nT,q*.037).r,b=texture2D(nT,q*.19).g;diffuseColor.rgb*=mix(vec3(.80,.74,.66),vec3(1.08,1.07,1.05),smoothstep(.2,.75,a*.65+b*.35));
+#ifdef PHOTO
+// l'enduit tombe par plaques et laisse voir la pierre de corail ; salissures qui montent du sol et coulures
+if(abs(vNW.y)<.6&&CORAIL>0){float d=texture2D(nT,q*.011+.37).r,g=texture2D(nT,q*.31).g,k=d*.5+a*.32+g*.18,m=smoothstep(.655,.672,k);vec3 co=texture2D(cT,q*.55).rgb*2.*vec3(.52,.47,.40);float bord=smoothstep(.63,.655,k)*(1.-m);diffuseColor.rgb*=1.+bord*.22;diffuseColor.rgb=mix(diffuseColor.rgb,co,m);} if(abs(vNW.y)<.6){float cl=texture2D(nT,vec2(q.x*.42,q.y*.018)).g;diffuseColor.rgb*=mix(vec3(1.),vec3(.70,.64,.56),smoothstep(.55,.85,cl)*.55);}
+#endif
+`,
    sol:'vec4 a=texture2D(nT,vW.xz*.021),b=texture2D(nT,vW.xz*.16),c=texture2D(nT,vW.xz*.9);diffuseColor.rgb*=mix(.72,1.16,a.r*.5+b.g*.3+c.b*.2);',
+   route:`vec4 a=texture2D(nT,vW.xz*.021),b=texture2D(nT,vW.xz*.16);diffuseColor.rgb*=mix(.68,1.2,a.r*.6+b.g*.4);
+#ifdef PHOTO
+float ck=smoothstep(.5,.72,texture2D(nT,vW.xz*.008+.2).r*.7+b.r*.3);diffuseColor.rgb*=mix(vec3(1.),min(vec3(1.25),texture2D(fT,vW.xz*.19).rgb*2.),ck);float sb=smoothstep(.56,.74,texture2D(nT,vW.xz*.05+.6).r*.6+b.g*.4);diffuseColor.rgb=mix(diffuseColor.rgb,texture2D(sT,vW.xz*.3).rgb*vec3(1.0,.74,.46),sb*.42);
+#endif
+`,
    terre:`vec4 a=texture2D(nT,vW.xz*.013),b=texture2D(nT,vW.xz*.11),c=texture2D(nT,vW.xz*1.7);float up=normalize(vNW).y,st=1.-smoothstep(.72,.93,up);
      float strat=texture2D(nT,vec2((vW.x+vW.z)*.008,vW.y*.09+a.r*.25)).g;vec3 roc=diffuseColor.rgb*mix(vec3(.5,.45,.43),vec3(1.12,1.02,.92),strat*.6+b.r*.4);
-     vec3 sab=diffuseColor.rgb*mix(.76,1.18,a.r*.4+b.g*.35+c.b*.25);float cail=smoothstep(.70,.78,c.g)*(1.-st);sab=mix(sab,sab*vec3(.6,.56,.54),cail*.45);diffuseColor.rgb=mix(sab,roc,st);`}[mode]))};m.customProgramCacheKey=()=>mode;return m}
+     vec3 sab=diffuseColor.rgb*mix(.76,1.18,a.r*.4+b.g*.35+c.b*.25);float cail=smoothstep(.70,.78,c.g)*(1.-st);sab=mix(sab,sab*vec3(.6,.56,.54),cail*.45);
+#ifdef PHOTO
+vec3 s1=texture2D(sT,vW.xz*.31).rgb,s2=texture2D(sT,vW.zx*.043+.3).rgb;vec3 ph=mix(s1,s2,.4)*2.;sab*=mix(vec3(1.),ph,.9);vec3 an=abs(normalize(vNW));vec2 rq=an.x>an.z?vW.zy:vW.xy;vec3 r1=texture2D(rT,rq*.07).rgb*texture2D(rT,rq*.013+.4).rgb*4.;roc*=mix(vec3(1.),r1,.85);
+#endif
+diffuseColor.rgb=mix(sab,roc,st);`}[mode==='lisse'?'mur':mode]));
+  if(mode==='terre')s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+#ifdef PHOTO
+{vec3 nn=texture2D(snT,vW.xz*.31).xyz*2.-1.;normal=normalize(normal+mat3(viewMatrix)*vec3(nn.x,0.,-nn.y)*.7);}
+#endif`)};m.customProgramCacheKey=()=>mode+PH.on;return m}
+// Photographies de matières (Poly Haven, licence CC0). Moyenne ramenée à 0,5 : la teinte vient des couleurs du jeu.
+async function photos(){const L=async(n,c)=>{const im=new Image();im.src='donnees/mat/'+n+'.jpg';await im.decode();const t=new THREE.Texture(im);t.colorSpace=c?THREE.SRGBColorSpace:THREE.NoColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;t.needsUpdate=true;return t};
+  const N=['enduit','corail','tole','rideau','bord','route','fissure','dalle','sable','roche'],Q=['enduit','tole','rideau','bord','route','dalle','sable'],[A,B]=await Promise.all([Promise.all(N.map(n=>L(n,1))),Promise.all(Q.map(n=>L(n+'_n',0)))]),T={},R={};N.forEach((n,i)=>T[n]=A[i]);Q.forEach((n,i)=>R[n]=B[i]);
+  PHU.cT.value=T.corail;PHU.sT.value=T.sable;PHU.snT.value=R.sable;PHU.rT.value=T.roche;PHU.fT.value=T.fissure;PH.on=1;
+  for(const[m,n,k,ns,rot]of[['plaster','enduit',1.3,1.1],['tole','tole',2,1.2],['rideau','rideau',2,1.1],['bord','bord',2.3,.8],['road','route',1,.8],['mark','route',1,.5],['sol','dalle',2.2,.9],['piste','sable',1.6,1]]){const M0=M[m],a=T[n].clone(),b=R[n].clone();for(const t of[a,b]){t.repeat.set(k,k);t.needsUpdate=true}M0.map=a;M0.normalMap=b;M0.bumpMap=null;M0.normalScale.set(ns,ns);M0.color.setScalar(2);M0.needsUpdate=true}
+  M.terrain.needsUpdate=M.plain.needsUpdate=true}
 const std=o=>new THREE.MeshStandardMaterial({vertexColors:true,roughness:.92,envMapIntensity:.35,...o});
-const M={plaster:patine(std({map:enduit[0],bumpMap:enduit[1],bumpScale:2.2})),tole:patine(std({map:tole[0],bumpMap:tole[1],bumpScale:5,roughness:.6,metalness:.25,envMapIntensity:.6})),
-  bois:patine(std({map:bois[0],bumpMap:bois[1],bumpScale:3,roughness:.75})),claustra:std({map:claustraT}),plain:patine(std({roughness:.8})),
+const M={plaster:patine(std({map:enduit[0],bumpMap:enduit[1],bumpScale:2.2})),tole:patine(std({map:tole[0],bumpMap:tole[1],bumpScale:5,roughness:.6,metalness:.25,envMapIntensity:.6}),'lisse'),
+  bois:patine(std({map:bois[0],bumpMap:bois[1],bumpScale:3,roughness:.75}),'lisse'),claustra:std({map:claustraT}),plain:patine(std({roughness:.8}),'lisse'),
   voile:std({side:THREE.DoubleSide,roughness:.7}),glass:std({roughness:.12,metalness:.35,envMapIntensity:1.1}),lit:std({roughness:.25,envMapIntensity:.8,emissive:0xffb050,emissiveIntensity:0}),
-  sol:patine(std({map:solT,roughness:1}),'sol'),road:patine(std({map:bitume,roughness:.88,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-4}),'sol'),mark:patine(std({map:bitume,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-8}),'sol'),
+  rideau:patine(std({map:bois[0],bumpMap:bois[1],bumpScale:3,roughness:.6,metalness:.2,envMapIntensity:.5}),'lisse'),bord:std({map:bois[0],roughness:.62,envMapIntensity:.5}),piste:patine(std({map:solT,roughness:1}),'sol'),
+  sol:patine(std({map:solT,roughness:1}),'sol'),road:patine(std({map:bitume,roughness:.88,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-4}),'route'),mark:patine(std({map:bitume,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-8}),'route'),
   sign:new THREE.MeshStandardMaterial({map:signT,roughness:.6,envMapIntensity:.4,emissive:0xffffff,emissiveMap:signT,emissiveIntensity:.05}),
   leaf:std({map:feuT,alphaTest:.45,side:THREE.DoubleSide,roughness:.8}),car:std({roughness:.3,metalness:.2,envMapIntensity:1.15}),mat:std({roughness:.85,envMapIntensity:.4}),
   terrain:patine(std({roughness:1,envMapIntensity:.25}),'terre')};
